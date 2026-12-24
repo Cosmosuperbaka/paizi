@@ -3,17 +3,35 @@ import type { PrepareOptions } from './model.ts';
 import { joined, K, type Section } from './prepare.ts';
 
 /** 附在前一个词后面的单字：助词、语气词与方位词。落到行首就和它所附的词分在了两行。 */
-const enclitics = '的地得了着过们吗呢吧啊呀嘛啦么上下里内外中时';
+const enclitics = '的地得了着过们吗呢吧啊呀嘛啦么上下里内外中时于';
 /** 靠在后一个词前面的单字：介词、连词、否定词、副词、指代与能愿动词。单独留在行尾，这一句就悬在半空。 */
 const proclitics =
 	'在从向往朝对把被将由用以为跟和与同给让叫使比按到自至因及或而且并但若如' +
-	'不没未别很太更最极越都也还又再就才只已正刚曾仍便却则' +
+	'不没未别无很太更最极越都也还又再就才只已正刚曾仍便却则' +
 	'这那哪每各某几一第会能可要想应该须愿敢';
+/** 也靠在后一个词前面，不过常和别的单字合成一个词：「新版本」是两个词，「新增」是一个。 */
+const leading = '先仅即均皆共需勿非另新旧原副';
+/**
+ * 附在一个词后面的后缀与后置的单字。词典多半只收了前半截，「浏览器」「可读性」「服务端」都会被
+ * 切成两段，其实和拆开一个词一样。
+ */
+const suffixes =
+	'者师员家人手方器机仪具件品物剂表图板版片卡册库集包链线源串帧词字名号码键值数量率度级层类型' +
+	'式态性化感力观论学法界区域页栏框条项段组池锁头体端侧处点样期季赛站馆院厂店室厅楼场部局科网' +
+	'台群树流轴族前后间等';
+/** 说程度的后缀后面接一个形容词，是两个词：「可读性／强」「成功率／低」。 */
+const graded = /^[性度率量力感值数][高低强弱大小好差多少]$/u;
 /** 常紧挨着人名的虚词，不算进名字里。 */
 const linkers = '和与及或跟同对把被给向从在是由让叫请';
 /** 常常独自成词的单字。 */
-const lone = `${enclitics}${proclitics}${linkers}有无于请所其此我你他她它您谁前后年月日来去走看说写做换个些点`;
+const lone = `${enclitics}${proclitics}${linkers}有请所其此我你他她它您谁年月日来去走看说写做换个些`;
 const numerals = /[〇零一二两三四五六七八九十百千万亿]/u;
+/** 能带量词的字，与跟在它们后面的量词。词典只收了「一个」「三天」这些最常见的。 */
+const counts = /[〇零一二两三四五六七八九十百千万亿几半]/u;
+const measures =
+	'个只条张本页行次串句段篇种件位名款年月日天周岁秒分点块片层组对双套门间家座台辆架艘把根枝支' +
+	'颗粒滴杯瓶碗盒袋包箱桶批群排列轮回遍趟场届代章节字词倍成元角吨克斤米寸尺里亩度声步口头匹笔' +
+	'封幅首道级项帧号人份处样多余毫厘公小';
 let native: Intl.Segmenter | undefined;
 
 /**
@@ -36,32 +54,63 @@ export function wordInteriors(a: Section, segmenter: PrepareOptions['words']) {
 		text += a.text[i]!;
 	}
 	const edges = new Set<number>();
-	for (const { index } of segmenter.segment(text)) edges.add(index);
+	for (const { index, segment } of segmenter.segment(text)) {
+		edges.add(index);
+		// 词典里有「器用」这个词，「浏览器用」就被切成了「浏览」与「器用」。
+		if (segment === '器用') edges.add(index + 1);
+	}
 	const single = (i: number) =>
 		a.kind[i] === K.han &&
 		edges.has(starts[i]!) &&
 		(i + 1 === n || a.space[i + 1]! >= 0 || edges.has(starts[i + 1]!));
+	/** 第 i 个字前面是数词。「统一」「唯一」末尾的不算。 */
+	const counted = (i: number) => {
+		let from = i;
+		while (from && counts.test(a.text[from - 1]!)) from--;
+		return from < i && (edges.has(starts[from]!) || `${lone}另好数`.includes(a.text[from - 1]!));
+	};
 	for (let i = 1; i < n; i++) {
 		const left = a.text[i - 1]!,
 			right = a.text[i]!,
 			adjacent = a.kind[i] === K.han && a.kind[i - 1] === K.han && a.space[i]! < 0;
 		if (
 			adjacent &&
-			(!edges.has(starts[i]!) || (numerals.test(right) && (numerals.test(left) || left === '第')))
+			(!edges.has(starts[i]!) ||
+				(numerals.test(right) && (numerals.test(left) || left === '第')) ||
+				(measures.includes(right) && counted(i)))
 		)
 			a.inner[i] = 1;
 		else if (single(i) && enclitics.includes(right) && (adjacent || letter.test(left)))
 			a.inner[i] = 2;
-		else if (single(i - 1) && proclitics.includes(left)) a.inner[i] = 3;
+		else if (single(i - 1) && (proclitics.includes(left) || leading.includes(left))) a.inner[i] = 3;
 	}
 	// 词典不认识的词会被切成一个个单字，例如「博客」「页面」。连着的这类单字两两并成词，
 	// 单数时末三个并在一起。
 	const unknown = (i: number) =>
-		single(i) && !lone.includes(a.text[i]!) && !numerals.test(a.text[i]!);
+		single(i) && a.inner[i] !== 1 && !lone.includes(a.text[i]!) && !numerals.test(a.text[i]!);
+	/** 前面紧挨着一个不止一个字的词，西文词也算。 */
+	const follows = (i: number) =>
+		i > 0 &&
+		(a.kind[i - 1] === K.han
+			? a.space[i]! < 0 && !edges.has(starts[i - 1]!)
+			: letter.test(a.text[i - 1]!));
 	for (let i = 0; i < n; i++) {
 		if (!unknown(i)) continue;
-		const from = i;
-		while (i + 1 < n && unknown(i + 1) && a.space[i + 1]! < 0) i++;
+		let from = i;
+		while (
+			i + 1 < n &&
+			unknown(i + 1) &&
+			a.space[i + 1]! < 0 &&
+			!graded.test(a.text[i]! + a.text[i + 1]!)
+		)
+			i++;
+		if (follows(from)) {
+			// 「服务端页面」多出来的单数个是后缀；「数据页面」成双，「页」是后一个词的开头。
+			let to = from;
+			while (to <= i && suffixes.includes(a.text[to]!)) to++;
+			if (to <= i) to = Math.min(to, from + ((i - from + 1) % 2));
+			for (; from < to; from++) a.inner[from] = 1;
+		}
 		for (let j = from + 1; j <= i; j++) if ((j - from) % 2 || j === i) a.inner[j] = 1;
 	}
 	// 音译人名也多半不在词典里，而且更长。间隔号两侧连着的单字当成同一个名字。

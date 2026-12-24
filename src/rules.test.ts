@@ -367,11 +367,13 @@ describe('断行的取舍', () => {
 		// 窄栏里为保住一个词要把整行拉得很松，不如拆开。
 		expect(rows(lay(value, 100, { words: words(['九十']) }))[0]).toHaveLength(10);
 	});
-	/** 哪几个字前面的接缝在词内。分词器把每个字都切开，只看引擎自己并了哪些。 */
-	const inner = (value: string) =>
-		readParagraph([text(value)], { words: words([]) }).sections[0]!.inner.flatMap((kind, i) =>
+	/** 哪几个字前面的接缝在词内。没有列出来的字分词器都单独切开，看引擎自己并了哪些。 */
+	const inner = (value: string, list: string[] = []) =>
+		readParagraph([text(value)], { words: words(list) }).sections[0]!.inner.flatMap((kind, i) =>
 			kind === 1 ? [i] : [],
 		);
+	/** 照接缝分成不宜拆开的几段。 */
+	const parts = (value: string, list: string[]) => phrases(value, { words: words(list) }).join('/');
 	it('间隔号两侧的单字算同一个人名，不把前面的虚词算进来', () => {
 		expect(inner('我和伊凡·屠格涅夫，')).toEqual([3, 6, 7, 8]);
 	});
@@ -379,9 +381,34 @@ describe('断行的取舍', () => {
 		expect(inner('给博客写')).toEqual([2]);
 		expect(inner('友链页面')).toEqual([1, 3]);
 		expect(inner('组件库')).toEqual([1, 2]);
-		expect(inner('在第三十里')).toEqual([2, 3]);
+		expect(inner('在第三十回')).toEqual([2, 3, 4]);
 		// 常独自成词的字不并进去。
 		expect(inner('混排时的间距')).toEqual([1, 5]);
+	});
+	it('词典只收了前半截的词，后缀跟着它', () => {
+		const list = ['浏览', '服务', '工程', '可读', '成功', '数据', '一个', '器用'];
+		expect(inner('浏览器', list)).toEqual([1, 2]);
+		expect(parts('可读性强', list)).toBe('可读性/强');
+		expect(parts('成功后重试', list)).toBe('成功后/重试');
+		expect(parts('服务端工程师组', list)).toBe('服务端/工程师组');
+		expect(parts('API 层', list)).toBe('API 层');
+		// 后面的单字成双，头一个是下一个词的开头，不是后缀。
+		expect(parts('数据页面', list)).toBe('数据/页面');
+		expect(parts('服务端页面', list)).toBe('服务端/页面');
+		// 前面只有一个字，看不出是不是后缀。
+		expect(parts('他家', ['他'])).toBe('他/家');
+		// 词典里的「器用」是另一个词。
+		expect(parts('浏览器用它', list)).toBe('浏览器/用它');
+	});
+	it('量词跟着数词，词尾碰巧是数字的不算', () => {
+		const list = ['统一', '行动', '每一', '那几', '由一', '毫秒', '半天', '个人'];
+		expect(parts('两本五张', list)).toBe('两本/五张');
+		expect(parts('每一行那几篇', list)).toBe('每一行/那几篇');
+		expect(parts('三个人', list)).toBe('三个人');
+		expect(parts('一百多毫秒', list)).toBe('一百多/毫秒');
+		// 有的词典把前面的虚词和「一」切在一起。
+		expect(parts('由一个', list)).toBe('由一个');
+		expect(parts('统一行动', list)).toBe('统一/行动');
 	});
 	/** 哪几个字前面的接缝不好断：附在前一个词上的记附，靠在后一个词上的记靠。 */
 	const clitics = (value: string, list: string[] = []) => {
@@ -396,6 +423,8 @@ describe('断行的取舍', () => {
 		// 夹注前面的虚词离了它也悬着；词里的同一个字不算。
 		expect(clitics('在《江边》', ['江边'])).toEqual(['1靠']);
 		expect(clitics('地方现在', ['地方', '现在'])).toEqual([]);
+		// 「新」修饰后面的词；和别的单字合成一个词时，按拆词算。
+		expect(clitics('新版本新增', ['版本'])).toEqual(['1靠']);
 	});
 	it('虚词不单独落到行首，也不悬在行尾', () => {
 		const pairs = '甲乙丙丁戊己庚辛壬癸'.repeat(4),
