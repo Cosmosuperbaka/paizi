@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用手册
+    url: https://github.com/Cosmosuperbaka/paizi/blob/main/docs/guide.md
+    about: 选项、断词、字体，以及哪些段落不接管
+  - name: 安全问题
+    url: https://github.com/Cosmosuperbaka/paizi/security/advisories/new
+    about: 漏洞请私下报告，不要公开提 Issue

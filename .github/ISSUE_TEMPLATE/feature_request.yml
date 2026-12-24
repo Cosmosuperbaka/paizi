@@ -1,0 +1,16 @@
+name: 功能建议
+description: 想要新的选项、别的语言，或者觉得哪里不好用
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 哪里不方便
+      description: 你在做什么页面，现在为什么做不到，或做起来麻烦。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望怎样
+      description: 想到什么写什么，不用考虑实现。

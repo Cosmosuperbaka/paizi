@@ -1,0 +1,38 @@
+name: 排版问题
+description: 排得不好看、对不齐、报错，或者把页面弄乱了
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 贴上那段文字和一张截图，通常就够了。看不懂的项可以跳过。
+  - type: textarea
+    id: text
+    attributes:
+      label: 哪一段文字
+      description: 连标点和空格一起贴。不方便公开的话，换几个字、保持长短不变也行。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 哪里不对
+      description: 你看到了什么，觉得应该怎样。可以直接粘贴截图。
+    validations:
+      required: true
+  - type: input
+    id: measure
+    attributes:
+      label: 版心与字体
+      placeholder: 例如：版心 640px，字号 18px，思源宋体
+  - type: input
+    id: environment
+    attributes:
+      label: 浏览器与 paizi 的版本
+      placeholder: 例如：Safari 18（iPhone），paizi 0.1.0
+  - type: textarea
+    id: inspect
+    attributes:
+      label: 排版的详情
+      description: 在控制台运行 `typesetter.inspect(element)`，把结果贴过来。
+      render: json

@@ -1,0 +1,75 @@
+# 标签清单，分组与用法见 labels.md。同步到仓库：
+#   npx github-label-sync --labels .github/labels.yml --allow-added-labels Cosmosuperbaka/paizi
+
+# 类型：与 commit type 对应
+- name: bug
+  color: d73a4a
+  description: 排得不对、报错，或弄乱了页面
+- name: enhancement
+  color: a2eeef
+  description: 新功能或对现有功能的改进
+- name: documentation
+  color: 0075ca
+  description: 文档变更
+- name: refactor
+  color: d4c5f9
+  description: 重构，不改变外部行为
+- name: perf
+  color: fbca04
+  description: 性能与体积
+- name: test
+  color: c5def5
+  description: 测试补充或修复
+- name: chore
+  color: fef2c0
+  description: 构建、依赖、自动验证等工程杂项
+
+# 范围：与 commit scope 对应
+- name: scope/Planner
+  color: b03018
+  description: 切分、规则、代价与求解
+- name: scope/Dom
+  color: 1d76db
+  description: 接管页面与样式表
+- name: scope/Demo
+  color: 91ca55
+  description: 演示页
+- name: scope/Core
+  color: bfd4f2
+  description: 工具链、脚本与文档
+
+# 文字：断法与间距的问题，标明是哪种文字
+- name: lang/han
+  color: f9d0c4
+  description: 中文的断法、标点与间距
+- name: lang/latin
+  color: e6dcc8
+  description: 西文的断法、断词与词距
+
+# 流程：由维护者添加
+- name: status/needs-info
+  color: d876e3
+  description: 等待报告者补充信息
+- name: status/confirmed
+  color: 0e8a16
+  description: 已确认，等待排期
+
+# 社区：GitHub 的默认标签，只把说明换成中文
+- name: good first issue
+  color: 7057ff
+  description: 适合新贡献者入手
+- name: help wanted
+  color: 008672
+  description: 欢迎社区协助
+- name: question
+  color: d876e3
+  description: 使用方式或行为咨询
+- name: duplicate
+  color: cfd3d7
+  description: 与现有 Issue 重复
+- name: invalid
+  color: eeeeee
+  description: 描述有误或无法成立
+- name: wontfix
+  color: ffffff
+  description: 不计划处理
