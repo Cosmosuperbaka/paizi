@@ -168,6 +168,24 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 			keep && state.corrections ? { keep, corrections: state.corrections } : {},
 		);
 	}
+	/**
+	 * 补偿以后压到底也放不下的行，断行时就估窄了：同一个字换了上下文，字形会变。把这一行收窄
+	 * 补偿的那么多，重新断过，再按原来的宽度拉满。
+	 */
+	function rebreak(state: State, before: Plan | undefined) {
+		const { plan: now, prepared, frame, mode, corrections } = state;
+		if (!now || !prepared || !frame || !mode) return;
+		const tight = now.lines.map(
+			({ overflow }, line) => !!overflow && !before?.lines[line]?.overflow,
+		);
+		if (!tight.includes(true)) return;
+		const widths = now.lines.map(({ available }, line) =>
+			tight[line] ? Math.max(0, available - (corrections?.[line] ?? 0)) : available,
+		);
+		const keep = planParagraph(prepared, { widths: [...widths, frame.widths.at(-1) ?? 0], mode });
+		state.plan = planParagraph(prepared, { widths: frame.widths, mode }, { keep });
+		delete state.corrections;
+	}
 	function put({ element, state }: Item) {
 		if (state.plan && state.source) state.written = write(element, state.plan, state.source);
 	}
@@ -244,10 +262,10 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		);
 	}
 
-	/** 写好以后量右缘，有出入就校正字宽或逐行补偿，最多重写三次。 */
+	/** 写好以后量右缘，有出入就校正字宽、逐行补偿或者换个地方断，最多重写五次。 */
 	function settle(items: readonly Item[]) {
 		let wrong = items;
-		for (let round = 0; round < 3 && wrong.length; round++) {
+		for (let round = 0; round < 5 && wrong.length; round++) {
 			const failing = wrong.flatMap((item) => {
 				const values = errors(item.element, item.state);
 				item.state.error = worst(values);
@@ -265,8 +283,10 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 					plan(state);
 				} else if (hopeless(element, state)) state.reason = 'mismatch';
 				else {
+					const before = state.plan;
 					state.corrections = values.map((value, line) => (state.corrections?.[line] ?? 0) + value);
-					plan(state, state.plan);
+					plan(state, before);
+					rebreak(state, before);
 				}
 			}
 			wrong = failing.filter(({ state }) => !state.reason);

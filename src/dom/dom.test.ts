@@ -313,6 +313,28 @@ describe('按实际版面校正', () => {
 		expect(engine.inspect(element)?.error).toBeLessThan(0.2);
 		expect(element.textContent).toBe(story);
 	});
+	it('写进页面才变宽的字撑得一行放不下时，换个地方断', () => {
+		for (let width = 80; width < 200; width += 3) {
+			const fake = page();
+			const { lineEnd } = fake.layout;
+			const element = paragraph(
+				'编号（乙），见丙；丁说：“戊己。”庚辛（壬），癸。'.repeat(3),
+				width,
+			);
+			fake.layout.lineEnd = (marker) => {
+				const row = [...element.querySelectorAll('.pz-break')].indexOf(marker as HTMLElement);
+				return lineEnd(marker) + (lines(element)[row]?.includes('乙') ? 3 : 0);
+			};
+			const engine = controller({}, fake.layout);
+			engine.typeset([element]);
+			const { plan, error } = engine.inspect(element) ?? {};
+			expect(error, `行宽 ${width}`).toBeLessThan(0.2);
+			for (const { overflow, used } of plan?.lines ?? []) {
+				expect(overflow, `行宽 ${width}`).toBe(0);
+				expect(used).toBeLessThan(width + 0.1);
+			}
+		}
+	});
 	it('差得不多就保持接管并如实报告，差得离谱就还原成原来的样子', () => {
 		for (const [step, status] of [
 			[0.12, 'set'],
