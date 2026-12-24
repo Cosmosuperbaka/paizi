@@ -6,6 +6,7 @@
  *
  *   node dev/fallback.ts [chrome firefox webkit] [--fuzz=400] [--wrap=32] [--widths=密|疏] [--out=结果.json]
  *
+ * 名字写成 chrome@1.25，就带着 125% 的系统缩放启动。
  * --font="Microsoft YaHei" 换成机器上装的字体，看没有全宽字形、标点画法不同的字体排得怎样。
  */
 import { writeFileSync } from 'node:fs';
@@ -252,7 +253,7 @@ await perform(browsers, page, async (tab, name, origin) => {
 		// 平均一段收不到一处，就是没认出标点哪一侧是空白。
 		sum('squeezed') < total ||
 		skipped / total > unmanaged ||
-		shifted / total > (strayed[name] ?? 0)
+		shifted / total > (strayed[name.split('@')[0] ?? ''] ?? 0)
 	)
 		failures.push(name);
 });

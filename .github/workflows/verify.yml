@@ -46,5 +46,5 @@ jobs:
         run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - run: node dev/fallback.ts chromium firefox webkit --widths=疏 --fuzz=60
+      - run: node dev/fallback.ts chromium chromium@1.25 firefox webkit --widths=疏 --fuzz=60
       - run: node dev/scenes.ts chromium firefox webkit

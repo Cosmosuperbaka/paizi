@@ -56,7 +56,6 @@ await perform(
 	page,
 	async (tab, name, origin) => {
 		held = [];
-		await tab.setViewportSize({ width: 860, height: 1200 });
 		await tab.goto(origin, { waitUntil: 'commit' });
 		await tab.waitForSelector('#last');
 		await tab.evaluate(async () => {

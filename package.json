@@ -48,7 +48,7 @@
 		"lint": "biome check --error-on-warnings .",
 		"typecheck": "tsc -p tsconfig.json && tsc -p dev/tsconfig.json",
 		"test": "vitest run",
-		"browsers": "node dev/fallback.ts --widths=疏 --fuzz=60 && node dev/scenes.ts",
+		"browsers": "node dev/fallback.ts chrome chrome@1.25 firefox webkit --widths=疏 --fuzz=60 && node dev/scenes.ts",
 		"pack:check": "node scripts/pack-check.ts",
 		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm pack:check",
 		"prepack": "node scripts/build.ts"
