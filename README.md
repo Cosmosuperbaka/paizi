@@ -19,9 +19,9 @@
 
 ## 同一段文字，两种排法
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/compare-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/compare-light.svg" alt="左边由浏览器两端对齐，第五行只有五个字，撑满了一整行；右边由排字排，每行疏密相近" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/compare-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/compare-light.svg" alt="左边由浏览器两端对齐，第四行只有六个字，撑满了一整行；右边由排字排，每行疏密相近，没有拆开一个词" width="100%"></picture>
 
-红线是每一行多摊进去的空。浏览器一行一行往下折，放不下就换行，剩多少空都摊在这一行里；排字把整段放在一起比较，让每一行都不太松、也不太挤。
+红线是每一行多摊进去的空，空心的是收紧了一点。浏览器一行一行往下折，放不下就换行，剩多少空都摊在这一行里；排字把整段放在一起比较，让每一行都不太松、也不太挤。
 
 ## 它替你做的事
 
@@ -39,7 +39,7 @@
   <tr>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/words-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/words-light.svg" alt="浏览器把出来、回去、橘猫三个词拆在两行，排字一个都没有拆"></picture>
-      <p><b>词不拆成两半</b><br>尽量断在词与词之间，「的」「了」不落在行首，末行不剩孤零零一个字。</p>
+      <p><b>词不拆成两半</b><br>尽量断在词与词之间，「的」「了」不落在行首，「在」「把」不悬在行尾，末行不剩孤零零一个字。</p>
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/latin-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/latin-light.svg" alt="浏览器排的英文词距忽大忽小，排字断开一个长词，词距均匀"></picture>
@@ -49,6 +49,8 @@
 </table>
 
 - **中文和西文各用一把尺子。** 中文密排，怕的是连着几行都松；西文每行本来有松有紧，怕的是相邻两行差得太多。两套代价分开定，没有照搬 TeX 的公式。
+- **照着人读的样子定轻重。** 一个词拆在两行，读起来要多花一百多毫秒；字间宽出半成，却埋在字自己的浓淡里，看不出来。[哪一样更要紧](docs/principles.md#照着人读的样子)，参照的是眼动研究和实际量到的疏密。
+- **顺不顺眼你说了算。** 演示页里可以盲选：同一段话的两种排法，不说各是怎么排的，挑十来次，得出一份自己的参数。
 - **写进页面以后再量一遍。** 缩放、字体或别的样式让宽度有出入时，按实际的右边缘校正。怎么都对不齐就还原，字不会冒出版心。
 - **不动原文。** 选中、复制、页内查找都还是原来的文字，停用以后页面逐字节还原。
 - **跟着页面变。** 换宽、改字、增删段落、字体到齐、图片载入，都会自己重排。
@@ -121,7 +123,7 @@ pnpm browsers    # 在真实浏览器里核对，要先装 Playwright 的 Firefo
 
 ## English
 
-**paizi** (排字, “setting type”) typesets Chinese, Latin and mixed paragraphs on the web. It breaks a whole paragraph at once instead of line by line, trims the blank halves of full-width punctuation, keeps words together, adds the gap between Han and Latin text, hyphenates, and then measures the rendered lines and corrects what is off. Chinese and Latin text are scored by two separate cost models. The original text stays selectable, searchable and fully restorable, there are no runtime dependencies, and the core works without a DOM.
+**paizi** (排字, “setting type”) typesets Chinese, Latin and mixed paragraphs on the web. It breaks a whole paragraph at once instead of line by line, trims the blank halves of full-width punctuation, aligns the marks at the line edges by their ink, keeps words together, adds the gap between Han and Latin text, hyphenates, and then measures the rendered lines and corrects what is off. Chinese and Latin text are scored by two separate cost models. The original text stays selectable, searchable and fully restorable, there are no runtime dependencies, and the core works without a DOM.
 
 ## 许可
 
