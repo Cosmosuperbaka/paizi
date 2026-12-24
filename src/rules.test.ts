@@ -561,6 +561,20 @@ describe('断行的取舍', () => {
 	});
 });
 
+describe('西文的松紧', () => {
+	it.each([
+		[
+			'数据来自 https://example.com/open-data/2026/observations.csv?station=riverside，每天更新。',
+			false,
+		],
+		['原文是：“Good typography is invisible.” 意思是好的排版让人看不见。', false],
+		['The word 排版 covers both typesetting and page layout.', true],
+	])('按词数认出西文段落：%s', (value, western) => {
+		const p = readParagraph([text(value)], {});
+		expect(new Geometry(p.sections[0]!, p).western).toBe(western);
+	});
+});
+
 describe('版式', () => {
 	it('行内标点伸出版心的宽度不占行宽', () => {
 		const line = lay('word, word, word, word, word,', 82).lines[0]!;

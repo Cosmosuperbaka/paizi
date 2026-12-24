@@ -93,14 +93,15 @@ export class Geometry {
 		let at = n,
 			content = 0,
 			han = 0,
-			letters = 0;
+			words = 0;
 		while (at > 0 && content < 2) if (visible(a, --at)) content++;
 		this.orphanAfter = content === 2 ? at : -1;
+		// 西文按词数，一长串网址只算一个：中文句子里夹一个网址，还是中文。
 		for (let i = 0; i < n; i++) {
 			if (a.kind[i] === K.han) han++;
-			else if (a.kind[i] === K.word) letters++;
+			else if (a.kind[i] === K.word && (a.kind[i - 1] !== K.word || a.space[i]! >= 0)) words++;
 		}
-		this.western = han * 5 < letters;
+		this.western = han < words;
 		this.tone = this.western ? q.latin : q.han;
 		this.weights = q.squeeze.map((weight) => Math.max(weight, 1e-6));
 		this.roots = this.weights.map(Math.sqrt);
