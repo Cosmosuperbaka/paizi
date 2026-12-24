@@ -79,7 +79,7 @@ code,kbd{font-family:"Mono","Song",monospace;font-size:.9em;padding:.1em .35em;b
 sup,sub{font-size:.7em;line-height:0}
 main p[id^=mid]{text-align:center;text-indent:0;text-wrap:balance}
 main p[id^=end]{text-align:right}
-main p[id^=fit]{text-align:justify;text-wrap:pretty;hyphens:auto;text-autospace:normal}
+main p[id^=fit]{text-align:justify;text-wrap:pretty;hyphens:auto;text-autospace:normal;hanging-punctuation:first last}
 [id^=cap]{display:flow-root;text-indent:0;line-height:1.95}
 .cap{float:left;font-size:3em;line-height:1;height:calc(var(--lines)*1.95em/3);margin-right:.15em}
 a{text-decoration:underline}

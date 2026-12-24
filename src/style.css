@@ -9,6 +9,7 @@
 		white-space: nowrap !important;
 		text-align-last: auto !important;
 		hyphens: manual !important;
+		hanging-punctuation: none !important;
 		/* 标点空白与中西间距都由引擎给出，浏览器再加一份就会重复。 */
 		text-spacing-trim: space-all !important;
 		text-autospace: no-autospace !important;
