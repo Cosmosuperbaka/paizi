@@ -255,7 +255,7 @@ export function page(
 		atomWidth: (element) => px(element.getAttribute('width') ?? ''),
 		font: ({ font }) => ({ id: font, measure: width }),
 		fullWidth: () => '“”‘’—',
-		centered: () => '',
+		ink: () => ({}),
 		textWidths: (spans) =>
 			spans.map(({ node, start, end }) =>
 				advance(node.data.slice(start, end), px(style(node.parentElement as Element).fontSize)),

@@ -1135,7 +1135,7 @@ describe('跟踪', () => {
 });
 
 describe('浏览器量宽', () => {
-	it('量墨迹在字面的哪一边，认出画在正中的标点', () => {
+	it('量墨迹占字宽的哪一段', () => {
 		const ink: Record<string, [left: number, right: number]> = {
 			'。': [1, 6],
 			'“': [9, 15],
@@ -1155,12 +1155,16 @@ describe('浏览器量宽', () => {
 			transform: 'none',
 		};
 		const layout = browserLayout();
-		expect([...layout.centered(key)].sort()).toEqual(['，', '？']);
+		expect(layout.ink(key)).toMatchObject({
+			'。': [1 / 16, 6 / 16],
+			'“': [9 / 16, 15 / 16],
+			'，': [7 / 16, 9 / 16],
+		});
 		ink['，'] = [1, 6];
-		expect(layout.centered(key)).toContain('，');
+		expect(layout.ink(key)['，']).toEqual([7 / 16, 9 / 16]);
 		// 字体晚到以后重新量。
 		layout.forget();
-		expect(layout.centered(key)).toBe('？');
+		expect(layout.ink(key)['，']).toEqual([1 / 16, 6 / 16]);
 	});
 	it('画布给的字面总有一个字宽时，画出来数像素', () => {
 		const ink: Record<string, [start: number, end: number]> = {
@@ -1195,7 +1199,12 @@ describe('浏览器量宽', () => {
 			caps: 'normal',
 			transform: 'none',
 		};
-		expect(browserLayout().centered(key)).toBe('？');
+		const measured = browserLayout().ink(key);
+		expect(Object.keys(measured).sort()).toEqual(['「', '，', '？'].sort());
+		for (const [char, [start, end]] of Object.entries(ink)) {
+			expect(measured[char]?.[0]).toBeCloseTo(start / 16, 1);
+			expect(measured[char]?.[1]).toBeCloseTo(end / 16, 1);
+		}
 	});
 	it('按页面样本挑垫字，换算大小写，认出能换全宽的标点', () => {
 		// 画布单独量数字时用了另一种字形，垫一个西文字母才和页面一致。

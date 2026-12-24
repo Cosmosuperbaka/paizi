@@ -104,13 +104,16 @@ export class Geometry {
 		this.order = [0, 1, 2, 3].sort((x, y) => this.weights[x]! - this.weights[y]!);
 		this.words();
 		const glyph = (text: string, i: number) => p.measure(text, a.style[i]!);
+		/** 靠特性换成全宽的，量到的是换之前的字形，不作数。 */
+		const inkOf = (i: number) => (a.full[i] ? undefined : a.style[i]?.ink?.[a.text[i]!]);
 		/** 占满一格的标点，字面只在半边，另半边是空白。比例宽度的、画在正中的没有这份空白。 */
 		const padded = (i: number) => {
 			const style = a.style[i],
-				size = style?.size ?? p.em;
+				size = style?.size ?? p.em,
+				ink = inkOf(i);
 			return (
 				Math.abs(a.width[i]! - (style?.tracking ?? 0) - size) <= size * 0.02 &&
-				!style?.centered?.includes(a.text[i]!)
+				!(ink && Math.abs(1 - ink[0] - ink[1]) < 0.2)
 			);
 		};
 		for (let i = 0; i < n; i++) {
@@ -131,6 +134,13 @@ export class Geometry {
 			) {
 				this.half[i] = size / (k === K.dot ? 4 : 2);
 				this.tier[i] = k === K.pause ? 2 : k === K.stop ? 3 : 1;
+				// 行缘收掉半个字宽以后，墨迹外面往往还空着一截，比汉字自己的留白宽，看上去就缺了个口。
+				const ink = inkOf(i);
+				if (ink && k !== K.dot) {
+					const blank = k === K.open ? ink[0] : 1 - ink[1];
+					(k === K.open ? this.outStart : this.outEnd)[i] =
+						Math.max(0, blank - 0.5 - q.hanGap / 2) * size * q.protrusion;
+				}
 			}
 			if (k === K.word && style && !style.code) {
 				this.outStart[i] = (PROTRUDE_START[a.text[i]!] ?? 0) * a.width[i]! * q.protrusion;
@@ -401,7 +411,7 @@ export function evaluate(
 		g.joint[s]! -
 		head -
 		tail -
-		(a.leftBarrier[s] ? 0 : g.outStart[s]!) -
+		(a.leftBarrier[s] || (a.kind[s] === K.open && !head) ? 0 : g.outStart[s]!) -
 		(a.rightBarrier[end] || g.hyphen[e] ? 0 : g.outEnd[end]!) +
 		g.hyphen[e]!;
 	const air = g.air[e]! - g.air[s]! - g.seam[s]!,
@@ -692,7 +702,8 @@ export function materialize(
 		let before = carry - left[i - s]!,
 			letter = -right[i - s]!;
 		carry = 0;
-		if (i === s && !a.leftBarrier[s]) before -= g.outStart[s]!;
+		if (i === s && !a.leftBarrier[s] && (a.kind[s] !== K.open || out.head))
+			before -= g.outStart[s]!;
 		if (tracking && latin && style && !style.code) letter += tracking * style.size;
 		if (!spaced && seam) {
 			// 汉字后面的间距记在它自己的字距里。西文词尾和成对的破折号不能加字距，

@@ -19,8 +19,11 @@ export interface TextFragment {
 	nowrap?: number;
 	/** 字体能换成全宽字形的弯引号与破折号，中文语境里才启用，例如 `“”‘’—`。 */
 	fullWidth?: string;
-	/** 字体画在正中的标点，两侧都没有半个字的空白，不收。繁体字体的点号、日文字体的 `：？` 是这样。 */
-	centered?: string;
+	/**
+	 * 标点的墨迹从字宽的几成处开始、到几成处结束。画在正中的不收空白，繁体字体的点号、日文字体的
+	 * `：？` 是这样；行缘上的按墨迹和汉字对齐。没给的当作贴在一侧，也不外凸。
+	 */
+	ink?: Readonly<Record<string, readonly [start: number, end: number]>>;
 	/** 行内代码：不挤标点、不加中西间距、不断词。 */
 	code?: boolean;
 }
@@ -89,7 +92,7 @@ export interface Parameters {
 	trimOpening: boolean;
 	/** 句末点号参与挤压，包括相邻标点与行尾削半。 */
 	shrinkStops: boolean;
-	/** 西文标点与连字符在行缘外凸的比例系数，0 为关闭。 */
+	/** 行缘上的标点与连字符外凸多少，0 为关闭。中文标点外凸到墨迹与汉字对齐，西文的按标点各有一份。 */
 	protrusion: number;
 	/** 可行性判断的像素容差。 */
 	tolerance: number;

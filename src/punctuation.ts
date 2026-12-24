@@ -43,7 +43,7 @@ export const WESTERN_DASH = '—–';
 
 /**
  * 西文标点在行缘外凸的比例（占自身宽度）。边缘的小符号墨色轻，收进版心会显得缺一块，
- * 数值取自 pdfTeX microtype 的默认表。汉字标点不外凸，行尾改收半个字宽。
+ * 数值取自 pdfTeX microtype 的默认表。中文标点先收掉半个字宽，再按字体里量到的墨迹外凸，不在表里。
  */
 export const PROTRUDE_END: Readonly<Record<string, number>> = {
 	'.': 0.7,

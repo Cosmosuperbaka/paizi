@@ -195,8 +195,8 @@ export function readSource(
 					get fullWidth() {
 						return layout.fullWidth(key);
 					},
-					get centered() {
-						return layout.centered(key);
+					get ink() {
+						return layout.ink(key);
 					},
 				});
 				continue;
@@ -287,7 +287,7 @@ export function same(a: Source | undefined, b: Source) {
 		const other = b.fragments[i] as Fragment;
 		const keys = new Set([...Object.keys(piece), ...Object.keys(other)]) as Set<keyof Fragment>;
 		// 这两项由字体决定，不为了比较去量它。
-		for (const key of ['fullWidth', 'centered']) keys.delete(key as keyof Fragment);
+		for (const key of ['fullWidth', 'ink']) keys.delete(key as keyof Fragment);
 		return [...keys].every((key) => piece[key] === other[key]);
 	});
 }

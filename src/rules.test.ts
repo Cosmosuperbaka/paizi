@@ -299,7 +299,8 @@ describe('标点挤压', () => {
 		expect(lay([text('甲，乙，', { font: narrow })]).lines[0]!.natural).toBe(32);
 	});
 	it('画在正中的标点两侧都没有半个字的空白，一处都不收', () => {
-		const extra = { centered: '，。：？' };
+		const middle = [0.4, 0.6] as const,
+			extra = { ink: { '，': middle, '。': middle, '：': middle, '？': middle } };
 		const natural = (value: string) => lay([text(value, extra)]).lines[0]!.natural;
 		expect(natural('甲？”乙。')).toBe(50);
 		expect(natural('甲：“乙')).toBe(40);
@@ -307,6 +308,9 @@ describe('标点挤压', () => {
 		expect(natural('甲）（乙')).toBe(35);
 		expect(lay([text('甲，乙，丙。', extra)], 58).lines).toHaveLength(2);
 		expect(lay('甲，乙，丙。', 58).lines).toHaveLength(1);
+		// 靠特性换成全宽的弯引号，量到的墨迹是比例宽度的那个字形，不作数。
+		const quoted = { fullWidth: '“”', ink: { '“': middle, '”': middle } };
+		expect(lay([text('甲“乙”', quoted)]).lines[0]!.natural).toBe(35);
 	});
 	it('带边框的元素边缘保留自己的空白', () => {
 		const boxed = lay([edge('start', 3, true), text('（甲）'), edge('end', 3, true), text('，')]);
@@ -442,6 +446,27 @@ describe('版式', () => {
 		const line = lay('word, word, word, word, word,', 82).lines[0]!;
 		expect(line.outdent).toBe(2.5);
 		expect(lay('word,', 1000, { parameters: { protrusion: 0 } }).lines[0]!.natural).toBe(25);
+	});
+	it('行缘的中文标点推出去一点，墨迹和上下行的字对齐', () => {
+		// 逗号收掉半格以后右边还空 0.27 个字宽，比汉字的留白多 0.22；书名号的墨迹本来就到边。
+		const ink = {
+			'，': [0.08, 0.23],
+			'（': [0.65, 0.94],
+			'《': [0.52, 0.96],
+			'》': [0.04, 0.48],
+		} as const;
+		const first = (value: string, extra = {}, options = {}) =>
+			lay([text(value, extra)], 1000, options).lines[0]!;
+		expect(first('甲乙，', { ink })).toMatchObject({ natural: near(22.8), outdent: near(2.2) });
+		expect(first('甲乙，')).toMatchObject({ natural: 25, outdent: 0 });
+		expect(first('《甲》', { ink })).toMatchObject({ natural: 20, outdent: 0 });
+		const opened = lay([text('（甲乙', { ink })]);
+		expect(opened.lines[0]!.natural).toBeCloseTo(24, 6);
+		expect(run(opened, '（')!.before).toBeCloseTo(-6, 6);
+		// 行首不收左半时不外凸。
+		expect(first('（甲乙', { ink }, { parameters: { trimOpening: false } }).natural).toBe(30);
+		// 行中间的不动。
+		expect(first('甲，乙', { ink }).natural).toBe(30);
 	});
 	it('两端对齐的行恰好占满，末行按自然宽度', () => {
 		const plan = lay('傍晚的风从江面上吹过来带着一点潮湿的气味岸边的灯亮起', 96);

@@ -1,4 +1,4 @@
-import type { FontSource } from '../model.ts';
+import type { FontSource, TextFragment } from '../model.ts';
 import { CLOSING, OPENING, PAUSE, STOP } from '../punctuation.ts';
 import { dress, hold, split } from './split.ts';
 
@@ -38,6 +38,8 @@ export interface Written extends Pick<Probe, 'element' | 'after'> {
 	ends: readonly ChildNode[];
 }
 
+type Inks = NonNullable<TextFragment['ink']>;
+
 /** 页面几何的唯一入口，测试里可以整个替换。 */
 export interface Layout {
 	style(element: Element, pseudo?: '::before' | '::after'): CSSStyleDeclaration;
@@ -47,8 +49,8 @@ export interface Layout {
 	font(key: FontKey): FontSource;
 	/** 字体能换成全宽字形的弯引号与破折号。 */
 	fullWidth(key: FontKey): string;
-	/** 字体画在正中的标点。 */
-	centered(key: FontKey): string;
+	/** 标点的墨迹占字宽的哪一段。 */
+	ink(key: FontKey): Inks;
 	/** 各段文字在页面里的实际宽度。同一节点里的几段要按先后排列，不能重叠。 */
 	textWidths(spans: readonly TextSpan[]): number[];
 	/** 浏览器自己排的第一行占到哪里，wrapped 表示后面还有别的行。 */
@@ -100,7 +102,7 @@ function choose(context: CanvasRenderingContext2D, key: FontKey) {
 }
 /** 画出来数像素。每个标点占两格宽，画在中间，伸出字宽的笔画才不会混进旁边那个。 */
 function painted(key: FontKey, inks: readonly Ink[]): Ink[] {
-	const cell = 32,
+	const cell = 64,
 		board = document.createElement('canvas');
 	board.width = cell * 2 * inks.length;
 	board.height = cell * 2;
@@ -122,7 +124,6 @@ function painted(key: FontKey, inks: readonly Ink[]): Ink[] {
 					start = Math.min(start, x);
 					end = Math.max(end, x + 1);
 				}
-		// 什么都没画出来的，两头相抵得 NaN，不会算成居中。
 		return { ...ink, start: (start - cell / 2) / scale, end: (end - cell / 2) / scale };
 	});
 }
@@ -143,7 +144,7 @@ export function browserLayout(): Layout {
 	};
 	const fonts = new Map<string, FontSource>();
 	const shapes = new Map<string, { lead: string; fullWidth: string }>();
-	const inks = new Map<string, string>();
+	const inks = new Map<string, Inks>();
 	let current: FontKey | undefined;
 	function metrics(key: FontKey, text: string) {
 		// 改字体条件比量宽本身慢得多，和上次相同就不动。
@@ -154,23 +155,24 @@ export function browserLayout(): Layout {
 		return canvas?.measureText(text);
 	}
 	const width = (key: FontKey, text: string) => metrics(key, text)?.width ?? NaN;
-	/** 两侧留白相差不到两成字宽，就是画在正中。 */
-	function centered(key: FontKey) {
+	function ink(key: FontKey) {
 		const id = Object.values(key).join(' / ');
 		let result = inks.get(id);
 		if (result === undefined) {
 			const measured = [...sided].flatMap((char): Ink[] => {
-				const ink = metrics(key, char);
-				if (!ink) return [];
-				const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: end } = ink;
+				const box = metrics(key, char);
+				if (!box) return [];
+				const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: end } = box;
 				return [{ char, width, start: -left, end }];
 			});
 			// WebKit 给的字面从不窄于字宽，看不出空白在哪边。
 			const blind = measured.every(({ width, start, end }) => start <= 0 && end >= width);
-			result = (blind ? painted(key, measured) : measured)
-				.filter(({ width, start, end }) => Math.abs(width - end - start) < width * 0.2)
-				.map(({ char }) => char)
-				.join('');
+			result = Object.fromEntries(
+				(blind ? painted(key, measured) : measured)
+					// 什么都没画出来的不算。
+					.filter(({ start, end }) => start < end)
+					.map(({ char, width, start, end }) => [char, [start / width, end / width]]),
+			);
 			inks.set(id, result);
 		}
 		return result;
@@ -248,7 +250,7 @@ export function browserLayout(): Layout {
 			[...element.getClientRects()].reduce((sum, rect) => sum + rect.width, 0),
 		font,
 		fullWidth: (key) => shape(key).fullWidth,
-		centered,
+		ink,
 		textWidths(spans) {
 			// WebKit 只对完整的文字节点给出带小数的外框，节点里的一段会取整到整像素。
 			// 所以先逐段拆开，一起量完再接回去。
