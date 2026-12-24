@@ -474,6 +474,20 @@ describe('浮动旁边', () => {
 		expect(engine.inspect(first)?.status).toBe('set');
 		expect(spans(engine, measure)(second)).toEqual([span, [0, 165]]);
 	});
+	it('前面的段落还没排好时，后面的对不上不算数，轮到它再排', () => {
+		const { engine, floats, layout, styles, measure } = setup();
+		const first = paragraph(story.slice(0, 26), 165),
+			second = paragraph(story, 165);
+		engine.typeset([first, second]);
+		// 过期时第一段多折一行，看着第二段已经在浮动下面。
+		first.dataset.lag = '1';
+		floats.push({ side: 'left', width: 60, top: 0, bottom: 70 });
+		for (const element of [first, second]) styles.set(element, { width: '175px' });
+		engine.typeset([first, second]);
+		expect(layout.box(first).height).toBe(60);
+		expect(engine.inspect(second)?.status).toBe('set');
+		expect(spans(engine, measure)(second)[0]).toEqual([60, 175]);
+	});
 	it('旁边窄得放不下字，或者怎么排都对不上，就保持浏览器原来的排法', () => {
 		const { engine, floats, layout } = setup(),
 			element = paragraph(story, 165),

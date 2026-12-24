@@ -23,7 +23,8 @@ const lineHeight = 20;
  * 没有真实版面时的替身：按写回以后的节点、类名与行内样式，逐字算出每一行的行尾位置，
  * 规则与浏览器一致，不经过引擎内部的数据。段落从上到下紧挨着摞起来，floats 是它们之外的
  * 浮动；段首自己的浮动用 data-width 写宽度、data-lines 写挡几行；data-tall 写这个元素把
- * 所在的行撑到多高；data-before、data-after 是样式在元素前后生成的文字。
+ * 所在的行撑到多高；data-before、data-after 是样式在元素前后生成的文字；data-lag 写过期时
+ * 比原样多折出几行，真实的浏览器里文字拆成几截以后偶尔会这样。
  */
 export function page(
 	options: {
@@ -207,9 +208,10 @@ export function page(
 	}
 	function rows(paragraph: Element, start = top(paragraph)) {
 		const own = content(paragraph);
-		return paragraph.querySelector('.pz-break') && !stale(paragraph)
-			? own
-			: fill(paragraph, start, own);
+		if (paragraph.querySelector('.pz-break') && !stale(paragraph)) return own;
+		const lag = stale(paragraph) ? px(paragraph.getAttribute('data-lag') ?? '') : 0,
+			empty = { marker: null, width: 0, height: lineHeight };
+		return [...fill(paragraph, start, own), ...Array<Row>(lag).fill(empty)];
 	}
 	function top(paragraph: Element) {
 		let result = 0;

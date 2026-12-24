@@ -540,6 +540,12 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		});
 		settle(pending.filter((item) => !alone.includes(item) && !beside.has(item) && arrange(item)));
 		around(alone);
+		// 前面挨着浮动的还没排，后面的都不在最后的位置上，这时候对不上不算数，轮到它再排。
+		for (const item of beside.size ? pending : []) {
+			if (item.state.reason !== 'mismatch' || alone.includes(item)) continue;
+			delete item.state.reason;
+			beside.add(item);
+		}
 		// 旁边有浮动的按先后一段一段来：前面的排好了，后面的离浮动多远才定得下来。
 		// 后面那段也可能跟着挪到浮动旁边，一直核对到旁边什么都没有为止。
 		let next = false;
