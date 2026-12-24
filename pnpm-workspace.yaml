@@ -1,0 +1,3 @@
+# 平台对应的可执行文件随可选依赖装好，不用再跑安装脚本。
+ignoredBuiltDependencies:
+  - esbuild
