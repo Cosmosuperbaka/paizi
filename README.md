@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/Cosmosuperbaka/paizi/actions/workflows/verify.yml"><img src="https://img.shields.io/github/actions/workflow/status/Cosmosuperbaka/paizi/verify.yml?branch=main&style=flat-square&label=%E9%AA%8C%E8%AF%81&labelColor=1b1a17" alt="自动验证"></a>
   <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BE%9D%E8%B5%96-0-b03018?style=flat-square&labelColor=1b1a17" alt="没有运行时依赖">
-  <img src="https://img.shields.io/badge/gzip-24_KB-b03018?style=flat-square&labelColor=1b1a17" alt="压缩后 24 KB">
+  <img src="https://img.shields.io/badge/gzip-25_KB-b03018?style=flat-square&labelColor=1b1a17" alt="压缩后 25 KB">
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-b03018?style=flat-square&labelColor=1b1a17" alt="MIT 许可"></a>
 </p>
 
@@ -48,14 +48,16 @@
   </tr>
 </table>
 
-- **中文和西文各用一把尺子。** 中文密排，怕的是连着几行都松；西文每行本来有松有紧，怕的是相邻两行差得太多。两套代价分开定，没有照搬 TeX 的公式。
-- **照着人读的样子定轻重。** 一个词拆在两行，读起来要多花一百多毫秒；字间宽出半成，却埋在字自己的浓淡里，看不出来。[哪一样更要紧](docs/principles.md#照着人读的样子)，参照的是眼动研究和实际量到的疏密。
+- **中文和西文分开对待。** 中文怕连着几行都松，西文怕相邻两行一松一紧，各按各的来。
+- **照着人怎么读来断。** 一个词拆在两行，读起来会顿一下，所以宁可让字间略宽一点，也尽量不拆；行尾更愿意落在标点上。[为什么这么排](docs/principles.md#照着人读的样子)
 - **顺不顺眼你说了算。** 演示页里可以盲选：同一段话的两种排法，不说各是怎么排的，挑十来次，得出一份自己的参数。
 - **写进页面以后再量一遍。** 缩放、字体或别的样式让宽度有出入时，按实际的右边缘校正。怎么都对不齐就还原，字不会冒出版心。
 - **不动原文。** 选中、复制、页内查找都还是原来的文字，停用以后页面逐字节还原。
 - **跟着页面变。** 换宽、改字、增删段落、字体到齐、图片载入，都会自己重排。
 
 ## 用起来
+
+> 还没有发布到 npm。想先用，克隆下来运行 `pnpm install && pnpm pack`，把得到的 `paizi-0.1.0.tgz` 装进你的项目。
 
 ```sh
 npm install paizi
@@ -71,26 +73,24 @@ createTypesetter().watch(document.body, 'article p, article li');
 
 `watch` 先排视口附近的段落，其余等空闲再排。它返回一个函数，调用以后停止跟踪并全部还原。
 
-西文断词要另外给一张断词表：
+西文断词要另外给一张断词表，把上面的最后一行换成：
 
 ```js
 import { createHyphenator } from 'paizi';
 import { enUS } from 'paizi/hyphens/en-us';
 
-createTypesetter({ hyphenate: createHyphenator(enUS) });
+createTypesetter({ hyphenate: createHyphenator(enUS) }).watch(document.body, 'article p, article li');
 ```
 
-| 想要                                   | 写法                                                   |
-| -------------------------------------- | ------------------------------------------------------ |
-| 左对齐，只挑好断点，不拉也不挤         | `mode: 'ragged'`，或在元素上写 `data-typeset="ragged"` |
-| 标题的几行差不多长                     | `mode: 'balance'`                                      |
-| 公式之类整块不拆                       | `atoms: '.katex'`                                      |
-| 画到画布、SVG 或 PDF 里，不碰页面      | `import { typeset } from 'paizi'`                      |
-| 看一段文字为什么这么断，或为什么没接管 | `typesetter.inspect(element)`                          |
+还有几种常用的写法：
+
+- **左对齐，只挑好断点，不拉也不挤**：`mode: 'ragged'`，或在元素上写 `data-typeset="ragged"`
+- **标题的几行差不多长**：`mode: 'balance'`
+- **公式之类整块不拆**：`atoms: '.katex'`
+- **画到画布、SVG 或 PDF 里，不碰页面**：`import { typeset } from 'paizi'`
+- **看一段文字为什么这么断，或为什么没接管**：`typesetter.inspect(element)`
 
 全部选项、和 React 或 Vue 一起用、字体要注意什么、哪些段落不接管，都写在[使用手册](docs/guide.md)里。
-
-> 首个版本还没有发布到 npm。
 
 ## 浏览器与体积
 
@@ -102,8 +102,8 @@ createTypesetter({ hyphenate: createHyphenator(enUS) });
 
 | 入口                  | 内容               | gzip 之后 |
 | --------------------- | ------------------ | --------- |
-| `paizi/dom`           | 接管页面，含算法   | 约 24 KB  |
-| `paizi`               | 只有算法           | 约 14 KB  |
+| `paizi/dom`           | 接管页面，含算法   | 约 25 KB  |
+| `paizi`               | 只有算法           | 约 15 KB  |
 | `paizi/hyphens/en-us` | 英文断词表，可不要 | 约 17 KB  |
 
 一段 150 字的中文，从切分到定好每一行，不到 1 毫秒。
