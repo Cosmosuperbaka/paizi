@@ -899,6 +899,28 @@ describe('跟踪', () => {
 		expect(quick).toBeLessThan(15);
 		expect(slow).toBeGreaterThan(quick * 4);
 	});
+	it('动画一直占着每一帧时，远处的等够时限照样排', () => {
+		observers();
+		const { engine } = setup();
+		const far = Array.from({ length: 30 }, () => paragraph());
+		for (const element of far) place(element, 9000);
+		let now = 1000,
+			asked: (() => void) | undefined;
+		vi.spyOn(performance, 'now').mockImplementation(() => now);
+		// 240 Hz 的屏幕，一帧四毫秒，画完只剩三毫秒。
+		window.requestIdleCallback = ((run: IdleRequestCallback, { timeout }: { timeout: number }) => {
+			asked = () => run({ didTimeout: timeout <= 4, timeRemaining: () => 3 });
+		}) as never;
+		const stop = engine.watch(document, 'p');
+		while (asked && now < 4000) {
+			const run = asked;
+			asked = undefined;
+			now += 4;
+			run();
+		}
+		expect(far.every(({ dataset }) => dataset.pz === 'set')).toBe(true);
+		stop();
+	});
 	it('后来加进来的段落不等下一帧，当场排好', async () => {
 		const events = observers(),
 			{ engine } = setup();

@@ -1,6 +1,8 @@
 export type Root = Document | ShadowRoot | HTMLElement;
 const margin = 480;
 const firstBatch = 24;
+/** 远处的段落最多等多少毫秒。页面上一直有动画时，等不到一段真正的空闲。 */
+const patience = 250;
 
 interface Engine {
 	batch(elements: Iterable<HTMLElement>, retry: (element: HTMLElement) => void): void;
@@ -47,7 +49,9 @@ export function watch(root: Root, selector: string, engine: Engine) {
 	const fresh = new Set<HTMLElement>();
 	let frame = 0,
 		timer = 0,
-		next = 0;
+		next = 0,
+		/** 远处的从什么时候开始等。 */
+		since = 0;
 	function run(lane: Lane) {
 		const { queue, budget, limit } = lane,
 			elements: HTMLElement[] = [];
@@ -78,14 +82,20 @@ export function watch(root: Root, selector: string, engine: Engine) {
 					run(urgent);
 				});
 		} else if (idle.queue.size && !timer) {
+			since ||= performance.now();
+			const timeout = Math.max(1, since + patience - performance.now());
 			const tick = (deadline?: IdleDeadline) => {
 				timer = 0;
+				// 240 Hz 的屏幕上一帧也才四毫秒，不能每次都从头再等。
 				const busy = !deadline?.didTimeout && (deadline?.timeRemaining() ?? 50) < 4;
 				if (urgent.queue.size || busy) schedule();
-				else run(idle);
+				else {
+					since = 0;
+					run(idle);
+				}
 			};
 			timer = window.requestIdleCallback
-				? window.requestIdleCallback(tick, { timeout: 250 })
+				? window.requestIdleCallback(tick, { timeout })
 				: window.setTimeout(tick, 16);
 		}
 	}
