@@ -8,6 +8,7 @@ import {
 	type Line,
 	type Plan,
 	type PrepareOptions,
+	phrases,
 	planParagraph,
 	prepareParagraph,
 	typeset,
@@ -64,6 +65,28 @@ describe('禁则', () => {
 	it('开始夹注与货币符号不在行尾', () => {
 		for (const char of '（〔［｛〈《「『【〖([{$¥')
 			expect(section(`甲${char}乙`).rule[2], char).toBe('避尾');
+	});
+	it.each([
+		['他说"你好"。', '他|说|"你|好"。'],
+		['他说 "你好" 了', '他|说|"你|好"|了'],
+		['"你好"他说\'走\'', '"你|好"|他|说|\'走\''],
+		['说"好"又说"走"了', '说|"好"|又|说|"走"|了'],
+		["看it's说'好'了", "看|it's|说|'好'|了"],
+		['高6\'2"的人说"好"', '高|6\'2"|的|人|说|"好"'],
+		['五5"屏说"好"了', '五|5"|屏|说|"好"|了'],
+		['说"好', '说"好'],
+	])('直引号分得清左右，配不上的两侧都不断：%s', (value, parts) => {
+		const { text, rule } = section(value);
+		const result = text.map((char, i) => (i && !rule[i] ? '|' : '') + char).join('');
+		expect(result).toBe(parts);
+	});
+	it('随便多窄，直引号都不会落在错的一头', () => {
+		const value = '他说"今天的水位又涨了"，又说\'明天\'"还会"再涨；She said "it\'s fine" and left.';
+		for (let width = 40; width < 500; width += 3)
+			for (const row of rows(lay(value, width))) {
+				expect(row, String(width)).not.toMatch(/(?:说|了|'|said )["']$/u);
+				expect(row, String(width)).not.toMatch(/^["'](?:，|"|再| and)/u);
+			}
 	});
 	it('单个长横是连接号，不在行首；两个连用是破折号，可以在行首', () => {
 		expect(section('京—沪').rule[1]).toBe('避头');
@@ -495,5 +518,17 @@ describe('版式', () => {
 		planParagraph(prepared, { widths: 40 });
 		expect(planParagraph(prepared, { widths: 1000 })).toEqual(wide);
 		expect(measure).toHaveBeenCalledTimes(calls);
+	});
+});
+
+describe('短语切分', () => {
+	it.each([
+		['写一个排版引擎：断行、挤压与留白', '写|一个|排版|引擎：|断行、|挤压|与|留白'],
+		['他说"你好"，就走了', '他|说|"你好"，|就|走了'],
+		['把 Node.js 升到 26.8 以后', '把 |Node.js |升到 |26.8 以后'],
+		['2026 年的 100% 折扣', '2026 年的 |100% |折扣'],
+		['第一\n第二', '第一\n|第二'],
+	])('只在词与词之间分开，标点、单位跟着前后的词：%s', (value, parts) => {
+		expect(phrases(value).join('|')).toBe(parts);
 	});
 });

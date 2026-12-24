@@ -247,7 +247,33 @@ function measureWords(a: Section, m: Metrics) {
 		i = end;
 	}
 }
+const FRONT = 1,
+	BACK = 2;
+/**
+ * 直引号不分左右。一侧有空格的看空格，两侧都挨着字的按先后次序配对，配不上的两侧都不断。
+ * 代码里的、词中的撇号、数字后面的分秒与英寸不参与配对。
+ */
+function straight(a: Section) {
+	const side = new Uint8Array(a.text.length);
+	const open = new Map<string, { at: number; sure: boolean }>();
+	const letter = (i: number) => latin.test(a.text[i]!) || digit.test(a.text[i]!);
+	for (let i = 0; i < a.text.length; i++) {
+		const char = a.text[i]!;
+		if ((char !== '"' && char !== "'") || !a.style[i] || a.style[i]!.code) continue;
+		const left = i > 0 && a.space[i]! < 0,
+			right = i + 1 < a.text.length && a.space[i + 1]! < 0,
+			sure = left !== right;
+		if ((!left && !right) || (!sure && letter(i - 1) && letter(i + 1))) continue;
+		const front = sure ? right : !open.has(char) && !digit.test(a.text[i - 1]!);
+		side[i] = front ? FRONT : BACK;
+		if (front) open.set(char, { at: i, sure });
+		else open.delete(char);
+	}
+	for (const { at, sure } of open.values()) if (!sure) side[at] = FRONT | BACK;
+	return side;
+}
 function boundaries(a: Section) {
+	const quote = straight(a);
 	let streak = 1;
 	a.rule[0] = '';
 	for (let i = 1; i < a.text.length; i++) {
@@ -274,14 +300,16 @@ function boundaries(a: Section) {
 					digit.test(right)))
 		)
 			rule = '数字组合';
-		else if (lk === K.open || punct.ASCII_NO_END.includes(left)) rule = '避尾';
+		else if (lk === K.open || punct.ASCII_NO_END.includes(left) || quote[i - 1]! & FRONT)
+			rule = '避尾';
 		else if (
 			rk === K.close ||
 			rk === K.pause ||
 			rk === K.stop ||
 			rk === K.dot ||
 			rk === K.connector ||
-			punct.ASCII_NO_START.includes(right)
+			punct.ASCII_NO_START.includes(right) ||
+			quote[i]! & BACK
 		)
 			rule = '避头';
 		else if (samePair && streak % 2 === 1) rule = '成对标点';
