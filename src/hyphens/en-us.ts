@@ -1,12 +1,12 @@
-/*
+import type { HyphenationData } from '../hyphenate.ts';
+
+/*!
  * 美式英语断词模式，取自 hyph-utf8 的 hyph-en-us.tex（2005-05-30），内容未改。
  *
  * Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken
  * Copying and distribution of this file, with or without modification, are permitted in any
  * medium without royalty provided the copyright notice and this notice are preserved.
  */
-import type { HyphenationData } from '../hyphenate.ts';
-
 /** biome-ignore format: 数据按整行存放，排开以后既看不懂也改不动。 */
 const patterns = `
 .ach4 .ad4der .af1t .al3t .am5at .an5c .ang4 .ani5m .ant4 .an3te .anti5s .ar5s .ar4tie .ar4ty

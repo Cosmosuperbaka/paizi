@@ -43,6 +43,12 @@ try {
 		'带进了测试或开发用的文件',
 	);
 
+	assert.match(
+		readFileSync(join(target, 'dist/hyphens/en-us.js'), 'utf8'),
+		/Copyright \(C\).+Gerard D\.C\. Kuiken/u,
+		'断词表的版权声明没有带进包里',
+	);
+
 	writeFileSync(join(home, 'package.json'), '{ "type": "module" }\n');
 	writeFileSync(
 		join(home, 'use.ts'),
