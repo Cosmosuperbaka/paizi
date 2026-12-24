@@ -53,11 +53,14 @@ export const traits: readonly Trait[] = [
 	},
 ];
 
+/** 某一处偏向某一边。 */
+export type Choice = readonly [Trait, Side];
+/** 拿一种偏法和默认比一次。 */
 export interface Question {
-	trait: Trait;
-	side: Side;
-	/** 赢过一次默认，换一段再问一次。 */
-	again: boolean;
+	/** 偏在哪几处；最后整套核对时才不止一处。 */
+	choices: readonly Choice[];
+	/** 头一回问、赢过默认以后换一段再问、几处合在一起核对。 */
+	round: 'first' | 'again' | 'whole';
 }
 
 export function shuffle<T>(source: readonly T[], random: () => number = Math.random) {
@@ -70,26 +73,23 @@ export function shuffle<T>(source: readonly T[], random: () => number = Math.ran
 }
 
 /**
- * 每一处先拿两种偏法各和默认比一次。只有一边赢过默认，才换一段再问，两次都选它才算数：
- * 只看一次，随手一点也会变成偏好。
+ * 每一处先拿两种偏法各和默认比一次。只有一边赢过默认，才换一段再问，两次都选它才算数。
+ * 处数一多，随手乱点也总有一处能碰上，所以最后把得出的几处合成一套，再和默认比两次，
+ * 有一次选了默认就全部作罢。
  */
 export class Interview {
-	private readonly queue: Question[];
+	private queue: Question[];
 	private readonly won = new Map<Trait, Side[]>();
 	private readonly settled = new Map<Trait, Side>();
 	asked = 0;
 
 	constructor(random: () => number = Math.random, list: readonly Trait[] = traits) {
-		const first = shuffle(list, random).map((trait) => ({
-			trait,
-			side: random() < 0.5 ? ('less' as const) : ('more' as const),
-			again: false,
-		}));
+		const first = shuffle(list, random).map(
+			(trait): Choice => [trait, random() < 0.5 ? 'less' : 'more'],
+		);
 		// 另一边照同样的次序再走一轮，同一处的两次就不会挨着。
-		this.queue = [
-			...first,
-			...first.map((one) => ({ ...one, side: one.side === 'less' ? 'more' : 'less' }) as const),
-		];
+		const second = first.map(([trait, side]): Choice => [trait, side === 'less' ? 'more' : 'less']);
+		this.queue = [...first, ...second].map((choice) => ({ choices: [choice], round: 'first' }));
 	}
 	get current() {
 		return this.queue[0];
@@ -102,25 +102,36 @@ export class Interview {
 		const question = this.queue.shift();
 		if (!question) return;
 		this.asked++;
-		const { trait, side, again } = question;
-		if (again) {
-			if (leaning) this.settled.set(trait, side);
+		const { choices, round } = question;
+		if (round === 'whole') {
+			if (leaning) return;
+			this.settled.clear();
+			this.queue = [];
 			return;
 		}
-		const won = this.won.get(trait) ?? [];
-		if (leaning) won.push(side);
-		this.won.set(trait, won);
-		const [only] = won;
-		if (only && won.length === 1 && !this.queue.some((next) => next.trait === trait))
-			this.queue.push({ trait, side: only, again: true });
+		const [trait, side] = choices[0] as Choice;
+		if (round === 'again') {
+			if (leaning) this.settled.set(trait, side);
+		} else {
+			const won = this.won.get(trait) ?? [];
+			if (leaning) won.push(side);
+			this.won.set(trait, won);
+			const [only] = won;
+			if (only && won.length === 1 && !this.queue.some((next) => next.choices[0]?.[0] === trait))
+				this.queue.push({ choices: [[trait, only]], round: 'again' });
+		}
+		if (this.queue.length || !this.settled.size) return;
+		// 样文按排在最前面的那一处来挑，第二次倒过来，两次就看得到不同的地方。
+		const whole = [...this.settled];
+		this.queue = [whole, whole.toReversed()].map((choices) => ({ choices, round: 'whole' }));
 	}
-	/** 和默认不同的那几处。 */
+	/** 和默认不同的那几处。答完才作数。 */
 	get preference(): ReadonlyMap<Trait, Side> {
 		return this.settled;
 	}
 }
 
-export function overrides(preference: ReadonlyMap<Trait, Side>): ParameterOverrides {
+export function overrides(preference: Iterable<Choice>): ParameterOverrides {
 	return Object.assign({}, ...[...preference].map(([trait, side]) => trait[side].parameters));
 }
 /** 可以直接贴进代码里的写法。 */

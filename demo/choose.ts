@@ -57,11 +57,12 @@ export function mountChoose(
 		return p;
 	};
 	/** 先在看不见的地方试排，找出差别最大的一段。没用过的先试，差别都太小再回头用用过的。 */
-	function rehearse({ trait, side }: Question): Round | undefined {
-		const leaning = make(trait[side].parameters),
+	function rehearse({ choices }: Question): Round | undefined {
+		const leaning = make(overrides(choices)),
+			sample = choices[0]?.[0].sample ?? 'prose',
 			size = Number.parseFloat(getComputedStyle(pair).fontSize),
 			widest = Math.min(WIDEST, root.getBoundingClientRect().width / size),
-			all = shuffle(passages[trait.sample]);
+			all = shuffle(passages[sample]);
 		const lay = (typesetter: Typesetter, text: string, measure: number) => {
 			const p = paragraph(text);
 			rehearsal.style.inlineSize = `${measure}em`;
