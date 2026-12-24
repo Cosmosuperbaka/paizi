@@ -280,6 +280,27 @@ describe('写回与还原', () => {
 		engine.typeset([element]);
 		expect(engine.inspect(element)?.plan?.lines.every((line) => line.looseness === 0)).toBe(true);
 	});
+	it('行尾的空格单独包起来，落在行内元素里也找得到，换行标记仍在它后面', () => {
+		const { engine } = setup();
+		const words = 'The river keeps its own time and nobody has ever managed to hurry it along ';
+		for (const html of [
+			words.repeat(2),
+			words.repeat(2).replaceAll(/(\w+) /gu, '<em>$1 </em>'),
+			words.repeat(2).replaceAll(/ (\w+)/gu, '<em> $1</em>'),
+			words.repeat(2).replaceAll(/(\w+) (\w+)/gu, '<b>$1</b> \n<i>$2</i>'),
+		]) {
+			const element = paragraph(html);
+			engine.typeset([element]);
+			const rows = lines(element);
+			expect(rows.length).toBeGreaterThan(5);
+			for (const row of rows.slice(0, -1)) expect(row).toMatch(/\s$/u);
+			const gaps = [...element.querySelectorAll('.pz-gap')];
+			expect(gaps).toHaveLength(rows.length - 1);
+			for (const { textContent } of gaps) expect(textContent).toMatch(/^\s+$/u);
+			engine.reset([element]);
+			expect(element.innerHTML).toBe(html);
+		}
+	});
 	it('断词补的连字符不进入原文', () => {
 		const { engine } = setup({ hyphenate: (word) => (word === 'typography' ? [2, 5, 7] : []) });
 		const element = paragraph('a fine typography here', 60);

@@ -1,4 +1,4 @@
-import type { Plan, Run } from '../model.ts';
+import type { Fragment, Plan, Position, Run } from '../model.ts';
 import type { Source } from './read.ts';
 import { dress } from './split.ts';
 
@@ -13,6 +13,22 @@ function space({ style }: HTMLElement, run: Run, plan: Plan) {
 	if (run.letter) style.letterSpacing = px(run.letter + (own?.tracking ?? 0));
 	if (run.word) style.wordSpacing = px(run.word + (own?.spacing ?? 0));
 	if (run.before) style.marginInlineStart = px(run.before);
+}
+
+/** 行尾的空格从哪里开始，可能还在前面的行内元素里。 */
+function trailing(end: Position, fragments: readonly Fragment[]) {
+	let result: Position | undefined;
+	for (let fragment = end.fragment; fragment >= 0; fragment--) {
+		const item = fragments[fragment] as Fragment,
+			own = fragment === end.fragment;
+		if (item.kind === 'text') {
+			const text = own ? item.text.slice(0, end.offset) : item.text,
+				offset = text.replace(/[ \t\r\n\f]+$/u, '').length;
+			if (offset < text.length) result = { fragment, offset };
+			if (offset) break;
+		} else if (!own && item.kind !== 'edge') break;
+	}
+	return result;
 }
 
 /**
@@ -101,6 +117,8 @@ export function write(element: HTMLElement, plan: Plan, { nodes, boxes, fragment
 				head(fragment).after(marker);
 			} else node?.before(marker);
 			breaks.push({ line: row, marker });
+			const gap = trailing(line.end, fragments);
+			if (gap) wrap(cut(gap.fragment, gap.offset), 'pz-run pz-gap');
 		}
 		for (const run of line.runs.toReversed()) {
 			const { fragment, offset } = run.start;

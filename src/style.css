@@ -42,6 +42,17 @@
 	.pz-full {
 		font-variant-east-asian: full-width;
 	}
+	/* 行尾的空格。换行符挡在后面，Firefox 不会收掉它，居中与横向滚动就把它也算进去。 */
+	.pz-gap {
+		font-size: 0 !important;
+		line-height: 0 !important;
+		letter-spacing: 0 !important;
+		word-spacing: 0 !important;
+	}
+	[data-pz="stale"] .pz-gap {
+		font-size: inherit !important;
+		line-height: inherit !important;
+	}
 	/* 段落不折行是引擎的事，行内块、浮动与浮层里面照旧。 */
 	.pz-atom {
 		white-space: normal;

@@ -103,7 +103,6 @@ export function browserLayout(): Layout {
 	const shapes = new Map<string, { lead: string; fullWidth: string }>();
 	const inks = new Map<string, string>();
 	let current: FontKey | undefined;
-	let keeps: boolean | undefined;
 	function metrics(key: FontKey, text: string) {
 		// 改字体条件比量宽本身慢得多，和上次相同就不动。
 		if (canvas && key !== current) {
@@ -198,23 +197,6 @@ export function browserLayout(): Layout {
 		};
 		fonts.set(id, source);
 		return source;
-	}
-	/** 有的浏览器在换行前留着那个本该收掉的空格，换行标记因此偏右。 */
-	function keepsSpace() {
-		if (keeps !== undefined) return keeps;
-		const box = document.createElement('div');
-		box.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:nowrap';
-		const [word, end] = ['x', '\n'].map((text) => {
-			const span = document.createElement('span');
-			span.textContent = text;
-			return span;
-		}) as [HTMLElement, HTMLElement];
-		end.style.whiteSpace = 'pre';
-		box.append(word, ' ', end);
-		document.body.append(box);
-		keeps = (end.getClientRects()[0]?.left ?? 0) - word.getBoundingClientRect().right > 1;
-		box.remove();
-		return keeps;
 	}
 	return {
 		style: (element, pseudo) => getComputedStyle(element, pseudo),
@@ -317,20 +299,8 @@ export function browserLayout(): Layout {
 			for (const pin of pins.flat()) pin.remove();
 			return result;
 		},
-		lineEnd(marker) {
-			// 换行之后的内容属于下一行，只看第一段。
-			const [first] = marker.getClientRects();
-			if (!first) return NaN;
-			if (!keepsSpace()) return first.right;
-			let before: Node | null = marker.previousSibling;
-			while (before?.lastChild) before = before.lastChild;
-			if (!(before instanceof Text) || !/[ \t\r\n\f]$/u.test(before.data)) return first.right;
-			range.setStart(before, before.data.replace(/[ \t\r\n\f]+$/u, '').length);
-			range.setEnd(before, before.length);
-			const { width } = range.getBoundingClientRect();
-			release();
-			return first.right - width;
-		},
+		// 换行之后的内容属于下一行，只看第一段。
+		lineEnd: (marker) => marker.getClientRects()[0]?.right ?? NaN,
 		forget() {
 			shapes.clear();
 			inks.clear();

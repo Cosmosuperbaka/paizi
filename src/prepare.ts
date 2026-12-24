@@ -395,7 +395,8 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 		a.after.push(0);
 		a.leftBarrier.push(barrier);
 		a.rightBarrier.push(false);
-		a.cut.push(edgeAt < 0 ? at : edgeAt);
+		// 断在行内元素前面，除非空格写在元素里：行首的空格会折叠掉，复制出来两个词就粘在一起。
+		a.cut.push(edgeAt < 0 || (space > edgeAt && !edge && !barrier) ? at : edgeAt);
 		a.space.push(space);
 		a.spaceEnd.push(spaceEnd);
 		a.spaceStyle.push(spaceStyle);
