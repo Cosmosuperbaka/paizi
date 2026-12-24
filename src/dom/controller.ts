@@ -55,7 +55,10 @@ export interface Typesetter {
 	typeset(elements: Iterable<HTMLElement>): void;
 	/** 还原成引擎动手之前的样子。 */
 	reset(elements: Iterable<HTMLElement>): void;
-	/** 跟踪范围内符合选择器的段落：先排视口附近，换宽、增删、字体到齐、图片载入后自动重排。 */
+	/**
+	 * 跟踪范围内符合选择器的段落：先排视口附近，换宽、改字、增删、字体到齐、图片载入后自动重排。
+	 * 只能跟踪当前窗口的文档。返回的函数停止跟踪并还原。
+	 */
 	watch(root: Root, selector: string): () => void;
 	inspect(element: HTMLElement): Inspection | undefined;
 }

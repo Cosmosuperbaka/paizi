@@ -25,13 +25,21 @@ const own = '.pz-run,.pz-break,.pz-pin,.pz-rows';
 const differs = (a: number, b: number) => Math.abs(a - b) > 0.01;
 const floats = (element: Element) => getComputedStyle(element).cssFloat !== 'none';
 
+/** 等着排的段落。budget 是一次最多占用几毫秒，limit 是照这个时间一次能排多少字。 */
+interface Lane {
+	queue: Set<HTMLElement>;
+	budget: number;
+	limit: number;
+}
+
 export function watch(root: Root, selector: string, engine: Engine) {
 	if ((root.ownerDocument ?? root) !== document)
 		throw new TypeError('paizi：watch 只能跟踪当前窗口的文档，别的窗口要在它自己的脚本里调用。');
 	const { batch } = engine;
 	const managed = new Map<HTMLElement, { near?: boolean }>();
-	const urgent = new Set<HTMLElement>();
-	const idle = new Set<HTMLElement>();
+	/** 视口附近的赶着排，每帧做一点；远处的等空闲。 */
+	const urgent: Lane = { queue: new Set(), budget: 8, limit: 600 },
+		idle: Lane = { queue: new Set(), budget: 16, limit: 600 };
 	/** 范围本身。它的高度变了，里面的段落离浮动的远近就可能变了。 */
 	const whole =
 		root instanceof Document ? root.body : root instanceof ShadowRoot ? root.host : root;
@@ -39,47 +47,52 @@ export function watch(root: Root, selector: string, engine: Engine) {
 	const fresh = new Set<HTMLElement>();
 	let frame = 0,
 		timer = 0,
-		next = 0,
-		limit = 2;
-	function run(queue: Set<HTMLElement>, budget: number) {
-		const elements: HTMLElement[] = [];
+		next = 0;
+	function run(lane: Lane) {
+		const { queue, budget, limit } = lane,
+			elements: HTMLElement[] = [];
+		let length = 0;
 		for (const element of queue) {
 			queue.delete(element);
 			elements.push(element);
-			if (elements.length >= limit) break;
+			// 每段自己也有开销，按二十个字算。
+			length += element.textContent.length + 20;
+			if (length >= limit) break;
 		}
 		const start = performance.now();
 		batch(elements, retry);
 		const elapsed = performance.now() - start;
-		limit = Math.max(
-			1,
-			Math.min(12, limit + 1, Math.floor((elements.length * budget) / (elapsed || 1))),
-		);
+		// 每批都要重排一次页面，这份开销和排几段无关，长页面里尤其大。没有超时就继续加量，
+		// 按比例折算会越缩越小，时间全花在重排上。
+		lane.limit =
+			elapsed > budget
+				? (length * budget) / elapsed
+				: Math.min(8000, Math.max(limit, length * 1.5));
 		schedule();
 	}
 	function schedule() {
-		if (urgent.size) {
+		if (urgent.queue.size) {
 			if (!frame)
 				frame = requestAnimationFrame(() => {
 					frame = 0;
-					run(urgent, 4);
+					run(urgent);
 				});
-		} else if (idle.size && !timer) {
+		} else if (idle.queue.size && !timer) {
 			const tick = (deadline?: IdleDeadline) => {
 				timer = 0;
-				if (urgent.size || (!deadline?.didTimeout && (deadline?.timeRemaining() ?? 4) < 2))
-					schedule();
-				else run(idle, 3);
+				const busy = !deadline?.didTimeout && (deadline?.timeRemaining() ?? 50) < 4;
+				if (urgent.queue.size || busy) schedule();
+				else run(idle);
 			};
 			timer = window.requestIdleCallback
 				? window.requestIdleCallback(tick, { timeout: 250 })
 				: window.setTimeout(tick, 16);
 		}
 	}
+	const drop = (element: HTMLElement) => [urgent, idle].some(({ queue }) => queue.delete(element));
 	function enqueue(element: HTMLElement) {
-		urgent.delete(element);
-		idle.delete(element);
-		(managed.get(element)?.near ? urgent : idle).add(element);
+		drop(element);
+		(managed.get(element)?.near ? urgent : idle).queue.add(element);
 	}
 	function retry(element: HTMLElement) {
 		enqueue(element);
@@ -91,9 +104,8 @@ export function watch(root: Root, selector: string, engine: Engine) {
 				const element = entry.target as HTMLElement;
 				const item = managed.get(element);
 				if (!item) continue;
-				const first = item.near === undefined;
 				item.near = entry.isIntersecting;
-				if (first || idle.has(element) || urgent.has(element)) enqueue(element);
+				if (drop(element)) enqueue(element);
 			}
 			schedule();
 		},
@@ -150,13 +162,15 @@ export function watch(root: Root, selector: string, engine: Engine) {
 	function add(element: HTMLElement) {
 		if (managed.has(element)) return;
 		managed.set(element, {});
+		// 进出视口的通知可能晚许多帧才到，先排上队，不干等着。
+		enqueue(element);
 		engine.hold(element);
 		intersection.observe(element);
 		resize.observe(element);
 	}
 	/**
 	 * 赶在画出来之前排好，不先闪一下浏览器自己排的样子：不多时一次读写，多了只先排首屏附近，
-	 * 其余仍由观察器分批处理。首次交叉通知可能晚许多帧，已处理的块收到时只更新远近。
+	 * 其余留在队里分批处理。
 	 */
 	function prompt(elements: readonly HTMLElement[]) {
 		const ready: HTMLElement[] = [];
@@ -175,6 +189,7 @@ export function watch(root: Root, selector: string, engine: Engine) {
 			ready.push(element);
 			if (!remaining || ready.length >= firstBatch) break;
 		}
+		ready.forEach(drop);
 		if (ready.length) batch(ready, retry);
 	}
 	/**
@@ -223,7 +238,8 @@ export function watch(root: Root, selector: string, engine: Engine) {
 				if (root.contains(element)) continue;
 				intersection.unobserve(element);
 				resize.unobserve(element);
-				for (const set of [urgent, idle, managed, inside]) set.delete(element);
+				drop(element);
+				for (const set of [managed, inside]) set.delete(element);
 				engine.free([element]);
 			}
 		}

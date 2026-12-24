@@ -859,6 +859,32 @@ describe('跟踪', () => {
 		expect(events.observed.size).toBe(0);
 		expect(document.head.children).toHaveLength(0);
 	});
+	it('远处的不干等进入视口的通知，一批排多少看上一批花了多久', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const batches = (cost: number) => {
+			const list = Array.from({ length: 200 }, () => paragraph());
+			for (const element of list) place(element, 9000);
+			let now = 0,
+				count = 0;
+			vi.spyOn(performance, 'now').mockImplementation(() => (now += cost));
+			const wait = window.requestIdleCallback;
+			window.requestIdleCallback = (run) => {
+				count++;
+				return wait(run);
+			};
+			const stop = engine.watch(document, 'p');
+			events.idle();
+			expect(list.every(({ dataset }) => dataset.pz === 'set')).toBe(true);
+			stop();
+			document.body.replaceChildren();
+			return count;
+		};
+		const quick = batches(1),
+			slow = batches(100);
+		expect(quick).toBeLessThan(15);
+		expect(slow).toBeGreaterThan(quick * 4);
+	});
 	it('后来加进来的段落不等下一帧，当场排好', async () => {
 		const events = observers(),
 			{ engine } = setup();
