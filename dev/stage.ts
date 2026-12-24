@@ -9,9 +9,18 @@ import { type Browser, chromium, firefox, type Page, webkit } from 'playwright';
 import { bundle } from './bundle.ts';
 
 const root = join(import.meta.dirname, '..');
-/** 带着系统缩放启动时的参数。窗口要够宽，样文最宽 720。 */
+/**
+ * 带着系统缩放启动时的参数。窗口要够宽，样文最宽 720。Linux 桌面一放大就不再微调字形，
+ * 无界面模式却一直开着，画布和页面量出来的字宽会对不上。
+ */
 const scaled = (scale: number) =>
-	scale === 1 ? [] : [`--force-device-scale-factor=${scale}`, '--window-size=1040,1300'];
+	scale === 1
+		? []
+		: [
+				`--force-device-scale-factor=${scale}`,
+				'--window-size=1040,1300',
+				'--font-render-hinting=none',
+			];
 const launchers: Record<string, (scale: number) => Promise<Browser>> = {
 	chrome: (scale) => chromium.launch({ channel: 'chrome', args: scaled(scale) }),
 	chromium: (scale) => chromium.launch({ args: scaled(scale) }),

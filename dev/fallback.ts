@@ -102,8 +102,16 @@ const widths =
 
 /** 没接管的最多占多少。两边都有浮动的窄栏里只剩三四个字宽，长单词放不下，只能交还给浏览器。 */
 const unmanaged = 0.001;
-/** 走样的最多占多少。文字拆成几截后，Firefox 有时把行内代码的边框留在上一行，WebKit 逐截取整。 */
-const strayed: Record<string, number> = { chrome: 0.002, firefox: 0.01, webkit: 0.006 };
+/**
+ * 走样的最多占多少。文字拆成几截后，Firefox 有时把行内代码的边框留在上一行，WebKit 逐截取整，
+ * Linux 上正好排满的行会差一丝放不下、多折一行。
+ */
+const strayed: Record<string, number> = {
+	chrome: 0.002,
+	chromium: 0.006,
+	firefox: 0.01,
+	webkit: 0.006,
+};
 const failures: string[] = [];
 
 interface Row {
