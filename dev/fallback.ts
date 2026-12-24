@@ -3,6 +3,8 @@
  * 右缘没对齐的行、压在浮动上的字，以及为了对齐重写了几次。
  *
  *   node dev/fallback.ts [chrome firefox webkit] [--fuzz=400] [--wrap=32] [--widths=密|疏] [--out=结果.json]
+ *
+ * --font="Microsoft YaHei" 换成机器上装的字体，看没有全宽字形、标点画法不同的字体排得怎样。
  */
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -17,6 +19,7 @@ const { values, positionals } = parseArgs({
 		wrap: { type: 'string', default: '32' },
 		widths: { type: 'string', default: '密' },
 		size: { type: 'string', default: '18' },
+		font: { type: 'string' },
 		out: { type: 'string' },
 	},
 });
@@ -68,9 +71,9 @@ const wrapped = Array.from({ length: Number(values.wrap) }, (_, i) => {
 });
 const page = `<!doctype html><html lang="zh-CN"><title>回退率</title>${head}<style>
 body{margin:0;padding:24px}
-main{font:400 ${values.size}px/2 "Song",serif;font-synthesis:none;hyphens:none}
+main{font:400 ${values.size}px/2 "${values.font ?? 'Song'}",serif;font-synthesis:none;hyphens:none}
 p{margin:0 0 1em;text-indent:2em}
-strong{font-family:"Song Bold","Song",serif;font-weight:700}
+strong{${values.font ? '' : 'font-family:"Song Bold","Song",serif;'}font-weight:700}
 em,i{font-style:normal}
 code,kbd{font-family:"Mono","Song",monospace;font-size:.9em;padding:.1em .35em;border:1px solid #ccc}
 sup,sub{font-size:.7em;line-height:0}

@@ -104,6 +104,11 @@ export class Geometry {
 		this.order = [0, 1, 2, 3].sort((x, y) => this.weights[x]! - this.weights[y]!);
 		this.words();
 		const glyph = (text: string, i: number) => p.measure(text, a.style[i]!);
+		/** 占满一格的标点，字面只在半边，另半边是空白。比例宽度的没有这份空白。 */
+		const padded = (i: number) => {
+			const size = a.style[i]?.size ?? p.em;
+			return Math.abs(a.width[i]! - (a.style[i]?.tracking ?? 0) - size) <= size * 0.02;
+		};
 		for (let i = 0; i < n; i++) {
 			const k = a.kind[i]!,
 				prev = a.kind[i - 1]!,
@@ -118,7 +123,7 @@ export class Geometry {
 				!style?.code &&
 				(bracket(k) || k === K.dot) &&
 				(k !== K.stop || q.shrinkStops) &&
-				Math.abs(a.width[i]! - (style?.tracking ?? 0) - size) <= size * 0.02
+				padded(i)
 			) {
 				this.half[i] = size / (k === K.dot ? 4 : 2);
 				this.tier[i] = k === K.pause ? 2 : k === K.stop ? 3 : 1;
@@ -179,7 +184,15 @@ export class Geometry {
 			this.gapCap[i] = capacity;
 			let discount = 0,
 				taken = -1;
-			if (clear && (!spaceStyle || blank) && bracket(prev) && bracket(k)) {
+			// 「：“」这样一收一开，两侧的空白只留一份。有一侧本来就没有空白时，剩下的那份要留着。
+			const facing = prev !== K.open && k === K.open;
+			if (
+				clear &&
+				(!spaceStyle || blank) &&
+				bracket(prev) &&
+				bracket(k) &&
+				(!facing || (padded(i - 1) && padded(i)))
+			) {
 				if (prev !== K.open && this.half[i - 1]) {
 					taken = i - 1;
 					this.adjacent[i] = -1;

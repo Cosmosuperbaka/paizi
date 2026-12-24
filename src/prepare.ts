@@ -99,21 +99,28 @@ export function position(offsets: readonly number[], index: number): Position {
 	return { fragment: lo, offset: index - offsets[lo]! };
 }
 
-function quotes(a: Section, m: Metrics, distance: (from: number, to: number) => number) {
+/**
+ * 弯引号与破折号中西文共用一个码位，看语境归类。中文里的一律按夹注与破折号对待，不管字体有没有
+ * 全宽字形：避头尾照样要守，比例宽度的引号只是没有空白可收。
+ */
+function quotes(a: Section, distance: (from: number, to: number) => number) {
 	const n = a.text.length,
 		previous = new Int32Array(n),
 		next = new Int32Array(n);
 	const pairs = new Int32Array(n).fill(-1),
 		single: number[] = [],
 		double: number[] = [];
-	const natural = (i: number) => {
-		const style = a.style[i]!;
-		return Math.abs(m(a.text[i]!, style) - style.size) <= style.size * 0.02;
-	};
-	const wideable = (i: number) => {
-		const style = a.style[i];
-		return !!style && !style.code && (!!style.fullWidth?.includes(a.text[i]!) || natural(i));
-	};
+	const apostrophe = (i: number) =>
+		a.text[i] === '’' &&
+		latin.test(a.text[i - 1] ?? '') &&
+		latin.test(a.text[i + 1] ?? '') &&
+		a.space[i] === -1 &&
+		a.space[i + 1] === -1 &&
+		!a.control[i] &&
+		!a.control[i + 1];
+	/** 归类要看语境的字符。代码里的和词中的撇号始终是西文。 */
+	const open = (i: number) =>
+		ambiguous(a.text[i]!) && !!a.style[i] && !a.style[i]!.code && !apostrophe(i);
 	let neighbor = -1;
 	for (let i = 0; i < n; i++) {
 		if (a.kind[i] === K.atom) {
@@ -127,17 +134,7 @@ function quotes(a: Section, m: Metrics, distance: (from: number, to: number) => 
 			neighbor = i;
 			continue;
 		}
-		if (!wideable(i) || ch === '—') continue;
-		if (
-			ch === '’' &&
-			latin.test(a.text[i - 1] ?? '') &&
-			latin.test(a.text[i + 1] ?? '') &&
-			a.space[i] === -1 &&
-			a.space[i + 1] === -1 &&
-			!a.control[i] &&
-			!a.control[i + 1]
-		)
-			continue;
+		if (!open(i) || ch === '—') continue;
 		const stack = ch === '‘' || ch === '’' ? single : double;
 		if (ch === '‘' || ch === '“') stack.push(i);
 		else {
@@ -156,18 +153,8 @@ function quotes(a: Section, m: Metrics, distance: (from: number, to: number) => 
 		if (!ambiguous(a.text[i]!)) neighbor = i;
 	}
 	for (let i = 0; i < n; i++) {
+		if (!open(i)) continue;
 		const ch = a.text[i]!;
-		if (!ambiguous(ch) || !wideable(i)) continue;
-		if (
-			ch === '’' &&
-			latin.test(a.text[i - 1] ?? '') &&
-			latin.test(a.text[i + 1] ?? '') &&
-			a.space[i] === -1 &&
-			a.space[i + 1] === -1 &&
-			!a.control[i] &&
-			!a.control[i + 1]
-		)
-			continue;
 		const pair = pairs[i]!,
 			lo = Math.min(i, pair),
 			hi = Math.max(i, pair);
@@ -424,7 +411,7 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 		assignStarts();
 		if (a.after.length) append(edge, barrier);
 		else glyph('\ufffc', a.begin, limit, K.atom, undefined);
-		if (a.text.some(ambiguous)) quotes(a, measure, distance);
+		if (a.text.some(ambiguous)) quotes(a, distance);
 		boundaries(a);
 		hyphenPoints(a, options.hyphenate);
 		wordInteriors(a, options.words);

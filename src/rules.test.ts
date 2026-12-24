@@ -187,9 +187,28 @@ describe('引号与破折号的语境', () => {
 		expect(kinds('水——声').slice(1, 3)).toEqual([K.pair, K.pair]);
 		expect(kinds('a—b')[1]).toBe(K.word);
 	});
-	it('字体没有全宽字形时按西文处理，代码里不转换', () => {
-		expect(kinds('他说“好”', { fullWidth: '' })[2]).toBe(K.word);
+	it('代码里的始终属于西文', () => {
 		expect(kinds('他说“好”', { code: true })[2]).toBe(K.word);
+	});
+	it('比例宽度的引号照样避头尾，只是没有空白可收', () => {
+		const narrow = {
+			id: '比例引号',
+			measure: (value: string, size: number) =>
+				[...value].reduce((sum, char) => sum + (/[“”‘’]/u.test(char) ? 0.4 : 1), 0) * size,
+		};
+		const quoted = (value: string) => [text(value, { font: narrow, fullWidth: '' })];
+		for (let widths = 30; widths < 140; widths += 3)
+			for (const row of rows(lay(quoted('她说：“这是你定的。”然后‘笑了笑’，没再说。'), widths))) {
+				expect(row).not.toMatch(/^[”’。，：]/u);
+				expect(row).not.toMatch(/[“‘]$/u);
+			}
+		const natural = (value: string) => lay(quoted(value)).lines[0]!.natural;
+		// 句号的右半收掉；冒号的右半是它和前引号之间仅有的空白，留着。
+		expect(natural('甲。”乙')).toBe(10 + 5 + 4 + 10);
+		expect(natural('甲：“乙')).toBe(10 + 10 + 4 + 10);
+		expect(natural('甲”（乙')).toBe(10 + 4 + 10 + 10);
+		// 引号不是字母，旁边不加中西间距。
+		expect(natural('甲“ab”乙')).toBe(10 + 4 + 20 + 4 + 10);
 	});
 	it('本来就全宽的字体不必开字体特性', () => {
 		const wide = { id: '全宽', measure: (value: string, size: number) => [...value].length * size };
