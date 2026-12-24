@@ -1,0 +1,311 @@
+import type { FontSource } from '../model.ts';
+import { dress, hold, split } from './split.ts';
+
+/** 量宽所需的全部字体条件。画布不继承页面样式，逐项从计算样式抄过去。 */
+export interface FontKey {
+	font: string;
+	lang: string;
+	kerning: string;
+	caps: string;
+	transform: string;
+}
+
+/** 文字节点里的一段。 */
+export interface TextSpan {
+	node: Text;
+	start: number;
+	end: number;
+}
+
+/** 一行从哪里到哪里，都是视口坐标。 */
+export interface Row {
+	left: number;
+	right: number;
+	top: number;
+}
+export interface Probe {
+	element: HTMLElement;
+	/** 段首的浮动，空行垫在它后面。 */
+	after: Element | undefined;
+	/** 各行多高，0 是空行自己的高度。 */
+	heights: readonly number[];
+	/** 段首有样式生成的内容，例如编号。 */
+	prefixed?: boolean;
+}
+
+export interface Written extends Pick<Probe, 'element' | 'after'> {
+	ends: readonly ChildNode[];
+}
+
+/** 页面几何的唯一入口，测试里可以整个替换。 */
+export interface Layout {
+	style(element: Element, pseudo?: '::before' | '::after'): CSSStyleDeclaration;
+	box(element: Element): Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+	/** 行内元素可能已经折行，按各段外框相加。 */
+	atomWidth(element: Element): number;
+	font(key: FontKey): FontSource;
+	/** 字体能换成全宽字形的弯引号与破折号。 */
+	fullWidth(key: FontKey): string;
+	/** 各段文字在页面里的实际宽度。同一节点里的几段要按先后排列，不能重叠。 */
+	textWidths(spans: readonly TextSpan[]): number[];
+	/** 浏览器自己排的第一行占到哪里，wrapped 表示后面还有别的行。 */
+	firstRow(element: Element): (Pick<Row, 'left' | 'right'> & { wrapped: boolean }) | undefined;
+	/** 段首垫几行空行，量出每行从哪里到哪里。旁边有浮动的行会窄一些。 */
+	probe(items: readonly Probe[]): Row[][];
+	/** 写好以后各行行框的上沿。ends 是除末行外每行行尾的换行。 */
+	tops(items: readonly Written[]): number[][];
+	/** 换行标记所在行的行尾位置。 */
+	lineEnd(marker: Element): number;
+	/** 页面字体变了，丢掉按旧字体量出来的结论。 */
+	forget(): void;
+}
+
+const strong = /[\p{L}--\p{Script=Common}]/v;
+/**
+ * 数字和破折号自身没有文种，取哪个字形要看上下文，各家画布与页面又各有各的判法。
+ * 每种字体先在页面里量一次样本，挑出和页面最接近的垫字，量宽时垫在前面再减掉。
+ * 垫字后面跟一个零宽连接符，免得它和被量的字之间产生字偶。
+ */
+const leads = ['', 'n\u200d', '中\u200d'];
+const samples = ['—', '0123456789'];
+const convertible = '—“”‘’';
+
+function transformed(text: string, transform: string, lang: string) {
+	if (transform === 'uppercase') return text.toLocaleUpperCase(lang || undefined);
+	if (transform === 'lowercase') return text.toLocaleLowerCase(lang || undefined);
+	if (transform === 'capitalize')
+		return text.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, before: string, letter: string) =>
+			before.concat(letter.toLocaleUpperCase(lang || undefined)),
+		);
+	return text;
+}
+
+function mark(name: string) {
+	const span = document.createElement('span');
+	span.className = name;
+	return span;
+}
+
+export function browserLayout(): Layout {
+	const canvas = document.createElement('canvas').getContext('2d');
+	/** 每个还活着的 Range 都会拖慢之后的每一次改动，所以只用这一个，用完挪回文档开头。 */
+	const range = document.createRange();
+	const release = () => {
+		range.setStart(document, 0);
+		range.collapse(true);
+	};
+	const fonts = new Map<string, FontSource>();
+	const shapes = new Map<string, { lead: string; fullWidth: string }>();
+	let current: FontKey | undefined;
+	let keeps: boolean | undefined;
+	function width(key: FontKey, text: string) {
+		if (!canvas) return NaN;
+		// 改字体条件比量宽本身慢得多，和上次相同就不动。
+		if (key === current) return canvas.measureText(text).width;
+		current = key;
+		canvas.font = key.font;
+		canvas.fontKerning = key.kerning as CanvasFontKerning;
+		canvas.fontVariantCaps = key.caps as CanvasFontVariantCaps;
+		(canvas as CanvasRenderingContext2D & { lang?: string }).lang = key.lang;
+		return canvas.measureText(text).width;
+	}
+	const padded = (key: FontKey, lead: string, text: string) =>
+		width(key, lead + text) - (lead ? width(key, lead) : 0);
+	function shape(key: FontKey) {
+		const id = Object.values(key).join(' / ');
+		let result = shapes.get(id);
+		if (result) return result;
+		const box = document.createElement('div');
+		box.lang = key.lang;
+		box.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:pre';
+		box.style.font = key.font;
+		const add = (text: string) => {
+			const span = document.createElement('span');
+			span.textContent = text;
+			box.append(span);
+			return span;
+		};
+		const plain = samples.map(add);
+		const full = [...convertible].map((char) => {
+			// 破折号总是成对包起来，按对检查。
+			const span = add(char === '—' ? '——' : char);
+			span.style.fontVariantEastAsian = 'full-width';
+			return span;
+		});
+		document.body.append(box);
+		const measured = (span: Element) => span.getBoundingClientRect().width;
+		const actual = plain.map(measured),
+			size = Number.parseFloat(getComputedStyle(box).fontSize);
+		let best = Infinity,
+			lead = '';
+		for (const candidate of leads) {
+			const error = samples.reduce(
+				(sum, text, i) => sum + Math.abs(padded(key, candidate, text) - (actual[i] ?? 0)),
+				0,
+			);
+			if (error < best - 0.05) {
+				best = error;
+				lead = candidate;
+			}
+		}
+		result = {
+			lead,
+			fullWidth: [...convertible]
+				.filter((char, i) => {
+					const expected = char === '—' ? size * 2 : size;
+					return Math.abs(measured(full[i] as Element) - expected) <= size * 0.02;
+				})
+				.join(''),
+		};
+		box.remove();
+		shapes.set(id, result);
+		return result;
+	}
+	function font(key: FontKey): FontSource {
+		const id = Object.values(key).join(' / ');
+		let source = fonts.get(id);
+		if (source) return source;
+		source = {
+			id,
+			measure(value) {
+				const text = transformed(value, key.transform, key.lang);
+				return strong.test(text) ? width(key, text) : padded(key, shape(key).lead, text);
+			},
+		};
+		fonts.set(id, source);
+		return source;
+	}
+	/** 有的浏览器在换行前留着那个本该收掉的空格，换行标记因此偏右。 */
+	function keepsSpace() {
+		if (keeps !== undefined) return keeps;
+		const box = document.createElement('div');
+		box.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:nowrap';
+		const [word, end] = ['x', '\n'].map((text) => {
+			const span = document.createElement('span');
+			span.textContent = text;
+			return span;
+		}) as [HTMLElement, HTMLElement];
+		end.style.whiteSpace = 'pre';
+		box.append(word, ' ', end);
+		document.body.append(box);
+		keeps = (end.getClientRects()[0]?.left ?? 0) - word.getBoundingClientRect().right > 1;
+		box.remove();
+		return keeps;
+	}
+	return {
+		style: (element, pseudo) => getComputedStyle(element, pseudo),
+		box: (element) => element.getBoundingClientRect(),
+		atomWidth: (element) =>
+			[...element.getClientRects()].reduce((sum, rect) => sum + rect.width, 0),
+		font,
+		fullWidth: (key) => shape(key).fullWidth,
+		textWidths(spans) {
+			// WebKit 只对完整的文字节点给出带小数的外框，节点里的一段会取整到整像素。
+			// 所以先逐段拆开，一起量完再接回去。
+			const undo: (() => void)[] = [];
+			const nodes = spans
+				.toReversed()
+				.map(({ node, start, end }) => {
+					if (end < node.length) split(node, end, undo);
+					return start ? split(node, start, undo) : node;
+				})
+				.reverse();
+			const widths = nodes.map((node) => {
+				range.selectNodeContents(node);
+				return range.getBoundingClientRect().width;
+			});
+			release();
+			for (const restore of undo.reverse()) restore();
+			return widths;
+		},
+		firstRow(element) {
+			const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+			let row: { left: number; right: number; bottom: number } | undefined,
+				wrapped = false;
+			while (!wrapped && walker.nextNode()) {
+				const node = walker.currentNode as Text;
+				// 只要第一行，长段落不必把每一行都量出来。
+				for (let from = 0; !wrapped && from < node.length; from += 200) {
+					range.setStart(node, from);
+					range.setEnd(node, Math.min(from + 200, node.length));
+					for (const { left, right, top, bottom, width } of range.getClientRects()) {
+						if (!width) continue;
+						wrapped = !!row && left < row.right - 1 && (top + bottom) / 2 > row.bottom;
+						if (wrapped) break;
+						row = {
+							left: row?.left ?? left,
+							right: Math.max(row?.right ?? right, right),
+							bottom: Math.max(row?.bottom ?? bottom, bottom),
+						};
+					}
+				}
+			}
+			release();
+			return row && { ...row, wrapped };
+		},
+		probe(items) {
+			const undo: (() => void)[] = [];
+			const heights = items.map(({ element }) => getComputedStyle(element).height);
+			const pins = items.map(({ element, after, heights: rows }, i) => {
+				const box = mark('pz-rows');
+				const pairs = rows.map((height) => {
+					const [start, end] = [mark('pz-pin'), mark('pz-pin')] as const;
+					if (height) start.style.blockSize = `${height}px`;
+					box.append(start, ' ', end, mark('pz-break'));
+					return [start, end] as const;
+				});
+				// 高度按住不动，免得垫了空行把下面的段落推离浮动。
+				undo.push(dress(element, 'pz-set', 'pz-probe'), hold(element, heights[i] ?? ''), () =>
+					box.remove(),
+				);
+				if (after) after.after(box);
+				else element.prepend(box);
+				return pairs;
+			});
+			const result = pins.map((rows) =>
+				rows.map(([start, end]) => {
+					const { left, top } = start.getBoundingClientRect();
+					return { left, top, right: end.getBoundingClientRect().left };
+				}),
+			);
+			// 两端对齐会把段首生成的字也撑开，这样的第一行改成靠左再量一次起点。
+			const prefixed = items.flatMap((item, i) => (item.prefixed ? [i] : []));
+			for (const i of prefixed) items[i]?.element.classList.remove('pz-probe');
+			for (const i of prefixed) {
+				const [row] = result[i] ?? [],
+					pin = pins[i]?.[0]?.[0];
+				if (row && pin) row.left = pin.getBoundingClientRect().left;
+			}
+			for (const restore of undo) restore();
+			return result;
+		},
+		tops(items) {
+			const pins = items.map(({ element, after, ends }) =>
+				[after, ...ends].map((node) => {
+					const pin = mark('pz-pin');
+					if (node) node.after(pin);
+					else element.prepend(pin);
+					return pin;
+				}),
+			);
+			const result = pins.map((rows) => rows.map((pin) => pin.getBoundingClientRect().top));
+			for (const pin of pins.flat()) pin.remove();
+			return result;
+		},
+		lineEnd(marker) {
+			// 换行之后的内容属于下一行，只看第一段。
+			const [first] = marker.getClientRects();
+			if (!first) return NaN;
+			if (!keepsSpace()) return first.right;
+			let before: Node | null = marker.previousSibling;
+			while (before?.lastChild) before = before.lastChild;
+			if (!(before instanceof Text) || !/[ \t\r\n\f]$/u.test(before.data)) return first.right;
+			range.setStart(before, before.data.replace(/[ \t\r\n\f]+$/u, '').length);
+			range.setEnd(before, before.length);
+			const { width } = range.getBoundingClientRect();
+			release();
+			return first.right - width;
+		},
+		forget: () => shapes.clear(),
+	};
+}

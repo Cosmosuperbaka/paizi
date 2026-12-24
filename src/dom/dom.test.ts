@@ -1,0 +1,837 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { markup, page } from '../../fixtures/page.ts';
+import { random, width } from '../../fixtures/paragraph.ts';
+import { controller, type Typesetter, type TypesetterOptions } from './controller.ts';
+import { browserLayout } from './layout.ts';
+import { contentHeight, contentWidth, frame, indentOf, readSource } from './read.ts';
+import { dress, hold } from './split.ts';
+
+const story =
+	'傍晚的风从江面上吹过来，带着一点潮湿的气味。岸边的灯一盏一盏亮起，远处的货船鸣了一声笛。';
+function paragraph(html = story, width = 105) {
+	const element = document.createElement('p');
+	element.dataset.width = String(width);
+	element.innerHTML = html;
+	document.body.append(element);
+	return element;
+}
+function setup(options: TypesetterOptions = {}, pageOptions?: Parameters<typeof page>[0]) {
+	const fake = page(pageOptions);
+	return { ...fake, engine: controller(options, fake.layout) };
+}
+const lines = (element: Element) => {
+	const copy = element.cloneNode(true) as Element;
+	for (const marker of copy.querySelectorAll('.pz-break,br')) marker.replaceWith('|');
+	return copy.textContent.split('|');
+};
+const select = (element?: Element) => {
+	if (element) document.getSelection()?.selectAllChildren(element);
+	else document.getSelection()?.removeAllRanges();
+	document.dispatchEvent(new Event('selectionchange'));
+};
+
+afterEach(() => {
+	select();
+	document.body.replaceChildren();
+	document.head.replaceChildren();
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+describe('读取', () => {
+	const read = (html: string, styles: [string, Record<string, string>][] = [], atoms?: string) => {
+		const fake = page(),
+			element = paragraph(html);
+		for (const [selector, style] of styles)
+			for (const node of [element, ...element.querySelectorAll(selector)])
+				if (node.matches(selector)) fake.styles.set(node, style);
+		return readSource(element, fake.layout.style(element), fake.layout, atoms);
+	};
+	const fragments = (...args: Parameters<typeof read>) => {
+		const source = read(...args);
+		if (typeof source === 'string') throw new Error(source);
+		return source.fragments;
+	};
+
+	it('行内元素读成开始边、文字、结束边，字号、语言与代码随祖先', () => {
+		const list = fragments('甲<em>乙<code lang="en">x</code></em>', [
+			['code', { paddingLeft: '3px', paddingRight: '3px', fontSize: '9px' }],
+		]);
+		expect(list.map(({ kind }) => kind)).toEqual([
+			'text',
+			'edge',
+			'text',
+			'edge',
+			'text',
+			'edge',
+			'edge',
+		]);
+		expect(list[1]).toMatchObject({ side: 'start', width: 0, barrier: false });
+		expect(list[3]).toMatchObject({ side: 'start', width: 3, barrier: true });
+		expect(list[4]).toMatchObject({ text: 'x', size: 9, code: true, lang: 'en' });
+		expect(list[2]).not.toHaveProperty('code');
+	});
+	it('页面自带的字距、词距与不换行带进片段', () => {
+		const list = fragments('甲<span>乙</span><span>丙</span>', [
+			['p', { letterSpacing: '1px', wordSpacing: '2px' }],
+			['span', { whiteSpace: 'nowrap' }],
+		]);
+		expect(list[0]).toMatchObject({ tracking: 1, spacing: 2 });
+		expect(list[2]).toMatchObject({ nowrap: 1 });
+		expect(list[5]).toMatchObject({ nowrap: 2 });
+	});
+	it('图片、注音、表单、行内块与指定的元素当成整块，脚注跟着前一个字', () => {
+		const kinds = (html: string, ...rest: [[string, Record<string, string>][]?, string?]) =>
+			fragments(html, ...rest).map(({ kind }) => kind);
+		for (const html of [
+			'<img width="9">',
+			'<ruby>尉<rt>wei</rt></ruby>',
+			'<input>',
+			'<math>x</math>',
+		])
+			expect(kinds(`甲${html}`), html).toEqual(['text', 'atom']);
+		expect(kinds('甲<b>乙</b>', [['b', { display: 'inline-block' }]])).toEqual(['text', 'atom']);
+		expect(kinds('甲<i class="formula">乙</i>', [], '.formula')).toEqual(['text', 'atom']);
+		expect(fragments('甲<sup><a data-footnote-ref href="#">1</a></sup>')[1]).toMatchObject({
+			kind: 'atom',
+			attachPrevious: true,
+		});
+	});
+	it('行内元素前后由样式生成的内容算进边里，不和正文相连', () => {
+		const style = (content: string, rest: Record<string, string> = {}) => {
+			const fake = page(),
+				element = paragraph('甲<a>乙</a>丙'),
+				{ style: plain } = fake.layout;
+			fake.layout.style = (node, name) =>
+				name === '::after' && node.localName === 'a'
+					? ({
+							...plain(document.body),
+							display: 'inline',
+							fontSize: '10px',
+							content,
+							...rest,
+						} as CSSStyleDeclaration)
+					: plain(node, name);
+			const source = readSource(element, plain(element), fake.layout);
+			return typeof source === 'string' ? source : source.fragments[3];
+		};
+		const edge = { kind: 'edge', side: 'end' };
+		expect(style('none')).toMatchObject({ ...edge, width: 0, barrier: false });
+		expect(style('"外站"')).toMatchObject({ ...edge, width: 20, barrier: true });
+		expect(style('"外站"', { marginLeft: '2px', letterSpacing: '1px' })).toMatchObject({
+			width: 24,
+		});
+		expect(style('"\\"" / "新窗口打开"')).toMatchObject({ width: width('"', 10) });
+		expect(style('""', { display: 'inline-block', width: '12px' })).toMatchObject({ width: 12 });
+		expect(style('"外"', { position: 'absolute' })).toMatchObject({ width: 0, barrier: false });
+	});
+	it('看不见的与脱离文档流的元素不占位置，display: contents 只看里面', () => {
+		const texts = fragments('甲<i>乙</i><b>丙</b><u>丁</u>', [
+			['i', { display: 'none' }],
+			['b', { position: 'absolute' }],
+			['u', { display: 'contents' }],
+		]);
+		expect(texts.map((item) => item.kind === 'text' && item.text)).toEqual(['甲', '丁']);
+	});
+	it.each([
+		['', [], 'empty'],
+		['甲', [['p', { display: 'flex' }]], 'display'],
+		['甲', [['p', { direction: 'rtl' }]], 'direction'],
+		['甲', [['p', { writingMode: 'vertical-rl' }]], 'direction'],
+		['甲', [['p', { whiteSpace: 'pre-wrap' }]], 'white-space'],
+		['甲<b>乙</b>', [['b', { whiteSpace: 'pre' }]], 'white-space'],
+		['甲<div>乙</div>', [], 'block-child'],
+		['甲<b>乙</b>', [['b', { cssFloat: 'left' }]], 'float'],
+		['甲<b>乙</b>', [['b', { cssFloat: 'right', width: '9px', marginRight: '-8px' }]], 'float'],
+	] as [string, [string, Record<string, string>][], string][])(
+		'不接管：%s %j → %s',
+		(html, styles, reason) => {
+			// 只比较字符串：断言失败时打印整棵节点树会卡死。
+			const result = read(html, styles);
+			expect(typeof result === 'string' ? result : '接管').toBe(reason);
+		},
+	);
+	it('段首的浮动、挪到版心外的旁注、浮层都不算正文，里面照旧折行', () => {
+		const source = read('<b>乙</b><s>丙</s>甲<i>丁</i><u>戊</u>己', [
+			['b', { cssFloat: 'right' }],
+			['s', { cssFloat: 'left' }],
+			['i', { cssFloat: 'right', width: '40px', marginRight: '-50px' }],
+			['u', { position: 'absolute' }],
+		]);
+		if (typeof source === 'string') throw new Error(source);
+		const names = (list: Element[]) => list.map(({ localName }) => localName);
+		expect(source.nodes.map(({ textContent }) => textContent)).toEqual(['甲', '己']);
+		expect(names(source.floats)).toEqual(['b', 's']);
+		expect(names(source.boxes)).toEqual(['b', 's', 'i', 'u']);
+	});
+	it('行宽与行高按内容盒算；首行缩进与浮动只占前几行', () => {
+		const { layout, styles } = page();
+		const element = paragraph('甲乙', 200);
+		styles.set(element, {
+			boxSizing: 'border-box',
+			paddingLeft: '10px',
+			paddingTop: '4px',
+			borderRightWidth: '5px',
+			borderBottomWidth: '1px',
+			textIndent: '10%',
+			height: '45px',
+		});
+		const style = layout.style(element);
+		expect(contentWidth(style)).toBe(185);
+		expect(contentHeight(style)).toBe(40);
+		expect(indentOf(style, 185)).toBe(18.5);
+		styles.set(element, { ...styles.get(element), display: 'table-cell' });
+		expect(contentHeight(layout.style(element))).toBeUndefined();
+		const sides = (...starts: number[]) => starts.map((start) => ({ start, end: 185 }));
+		expect(frame(18.5, 185)).toEqual({ widths: [166.5, 185], starts: [18.5, 0] });
+		expect(frame(18.5, 185, sides(18.5, 0, 0))).toEqual(frame(18.5, 185));
+		expect(frame(18.5, 185, sides(68.5, 50, 0, 0))).toEqual({
+			widths: [116.25, 134.75, 185],
+			starts: [68.5, 50, 0],
+		});
+		expect(frame(18.5, 185, [{ start: 18.5, end: 100 }, ...sides(0, 0)])).toEqual({
+			widths: [81.25, 185],
+			starts: [18.5, 0],
+		});
+		// 量到最后一行还被挡着，往下就都照它排。
+		expect(frame(18.5, 185, sides(68.5, 50))).toEqual({
+			widths: [116.25, 134.75],
+			starts: [68.5, 50],
+		});
+		expect(frame(18.5, 185, sides(190, 0))).toBeUndefined();
+	});
+});
+
+describe('写回与还原', () => {
+	it.each([
+		'<p></p>',
+		'<p class="" style=""></p>',
+		'<p class=" lead  pz-set " style="color:red;height:3em"></p>',
+	])('借用类名与高度以后逐字节还原：%s', (html) => {
+		document.body.innerHTML = html;
+		const element = document.body.firstElementChild as HTMLElement;
+		const undo = [dress(element, 'pz-set', 'pz-probe'), hold(element, '40px')];
+		expect([...element.classList]).toEqual(expect.arrayContaining(['pz-set', 'pz-probe']));
+		expect(element.style.height).toBe('40px');
+		for (const restore of undo) restore();
+		expect(document.body.innerHTML).toBe(html);
+	});
+	it('原文一字不差，各行都有自己的换行标记，还原后和原来一样', () => {
+		const { engine } = setup();
+		const element = paragraph();
+		const before = element.outerHTML;
+		engine.typeset([element]);
+		const { plan, error, rounds, status } = engine.inspect(element) ?? {};
+		expect(status).toBe('set');
+		expect(element.textContent).toBe(story);
+		expect(element.querySelectorAll('.pz-break')).toHaveLength((plan?.lines.length ?? 0) - 1);
+		expect(error).toBeLessThan(1e-3);
+		expect(rounds).toBe(0);
+		engine.reset([element]);
+		expect(element.outerHTML).toBe(before);
+		expect(element.childNodes).toHaveLength(1);
+		expect(engine.inspect(element)).toBeUndefined();
+	});
+	it('随机嵌套的段落：每行右缘与规划一致，还原后逐字节相同', () => {
+		const source = random(3);
+		const { engine, measure } = setup();
+		for (let i = 0; i < 250; i++) {
+			const element = paragraph(markup(source), 60 + source.int(160));
+			if (source.next() < 0.3) element.className = source.pick(['lead', ' a  b ', '']);
+			const before = element.outerHTML,
+				content = element.textContent;
+			engine.typeset([element]);
+			const { status, reason, plan, error } = engine.inspect(element) ?? {};
+			if (status === 'skipped') expect(reason).toBe('empty');
+			else {
+				expect(error, `第 ${i} 段 ${before}`).toBeLessThan(0.01);
+				const widths = [...measure(element).values()];
+				plan?.lines.forEach((line, row) => {
+					expect(widths[row], `第 ${i} 段第 ${row} 行 ${before}`).toBeCloseTo(
+						line.used + (line.hyphen?.outdent ?? line.outdent),
+						1,
+					);
+				});
+			}
+			expect(element.textContent).toBe(content);
+			engine.reset([element]);
+			expect(element.outerHTML).toBe(before);
+			element.remove();
+		}
+	});
+	it('手动重排会重新读取内容；宽度为零的段落先不动', () => {
+		const { engine } = setup();
+		const element = paragraph('甲乙丙');
+		engine.typeset([element]);
+		element.textContent = story;
+		engine.typeset([element]);
+		expect(element.textContent).toBe(story);
+		expect(lines(element).length).toBeGreaterThan(2);
+		const hidden = paragraph(story, 0);
+		engine.typeset([hidden]);
+		expect(engine.inspect(hidden)).toEqual({ status: 'skipped', reason: 'narrow' });
+		expect(hidden.querySelector('.pz-break')).toBeNull();
+	});
+	it('data-typeset 逐段指定排法', () => {
+		const { engine } = setup();
+		const element = paragraph();
+		element.dataset.typeset = 'ragged';
+		engine.typeset([element]);
+		expect(engine.inspect(element)?.plan?.lines.every((line) => line.looseness === 0)).toBe(true);
+	});
+	it('断词补的连字符不进入原文', () => {
+		const { engine } = setup({ hyphenate: (word) => (word === 'typography' ? [2, 5, 7] : []) });
+		const element = paragraph('a fine typography here', 60);
+		engine.typeset([element]);
+		expect(element.querySelector('.pz-hyphen')).toBeTruthy();
+		expect(element.textContent).toBe('a fine typography here');
+		expect(engine.inspect(element)?.error).toBeLessThan(1e-3);
+	});
+});
+
+describe('按实际版面校正', () => {
+	it('字宽和画布量的不一样时，复核一次就对齐，后面的段落不必再重写', () => {
+		const { engine } = setup({}, { drift: (text) => (text === 'office' ? -2 : 0) });
+		const [first, second] = [0, 1].map(() =>
+			paragraph('去 office 的路上遇到一只橘猫，它跟了我大半条街。', 105),
+		);
+		if (!first || !second) throw new Error();
+		engine.typeset([first]);
+		expect(engine.inspect(first)).toMatchObject({ status: 'set', rounds: 1 });
+		expect(engine.inspect(first)?.error).toBeLessThan(1e-3);
+		engine.typeset([second]);
+		expect(engine.inspect(second)).toMatchObject({ rounds: 0 });
+	});
+	it('不是字宽造成的误差按行补偿', () => {
+		const fake = page();
+		const { lineEnd } = fake.layout;
+		fake.layout.lineEnd = (marker) => lineEnd(marker) + 0.5;
+		const engine = controller({}, fake.layout),
+			element = paragraph();
+		engine.typeset([element]);
+		expect(engine.inspect(element)?.error).toBeLessThan(0.2);
+		expect(element.textContent).toBe(story);
+	});
+	it('差得不多就保持接管并如实报告，差得离谱就还原成原来的样子', () => {
+		for (const [step, status] of [
+			[0.12, 'set'],
+			[7, 'skipped'],
+		] as const) {
+			const fake = page();
+			const { lineEnd } = fake.layout;
+			let jitter = 0;
+			fake.layout.lineEnd = (marker) => lineEnd(marker) + step * jitter++;
+			const engine = controller({}, fake.layout),
+				element = paragraph(),
+				original = element.outerHTML;
+			engine.typeset([element]);
+			const result = engine.inspect(element);
+			expect(result?.status).toBe(status);
+			if (status === 'set') expect(result?.error).toBeGreaterThan(0.2);
+			else {
+				expect(result?.reason).toBe('mismatch');
+				expect(element.outerHTML).toBe(original);
+			}
+		}
+	});
+	it.each(['center', 'right'])('text-align: %s 的段落保持原来的对齐，不拉齐两端', (textAlign) => {
+		const { engine, styles } = setup(),
+			element = paragraph();
+		styles.set(element, { textAlign });
+		engine.typeset([element]);
+		const result = engine.inspect(element);
+		expect(result).toMatchObject({ status: 'set', rounds: 0 });
+		expect(result?.plan?.lines.some(({ used }) => used < 100)).toBe(true);
+	});
+});
+
+describe('浮动旁边', () => {
+	/** 除末行外，各行从哪里到哪里。 */
+	const spans =
+		(engine: Typesetter, measure: (element: Element) => Map<unknown, number>) =>
+		(element: Element) => {
+			const { plan } = engine.inspect(element as HTMLElement) ?? {};
+			return [...measure(element).values()]
+				.slice(0, -1)
+				.map((end, i) => [end - (plan?.lines[i]?.used ?? 0), end].map((x) => Math.round(x) + 0));
+		};
+	it.each([
+		['left', [35, 165]],
+		['right', [0, 130]],
+	])('段首的浮动靠 %s，旁边的行让开它，下面的行恢复整宽', (side, beside) => {
+		const { engine, styles, measure } = setup(),
+			element = paragraph(`<b data-width="35" data-lines="2">首</b>${story}`, 165),
+			before = element.outerHTML;
+		styles.set(element.querySelector('b') as Element, { cssFloat: side });
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toMatchObject({ status: 'set', rounds: 0 });
+		expect(spans(engine, measure)(element)).toEqual([beside, beside, [0, 165]]);
+		engine.reset([element]);
+		expect(element.outerHTML).toBe(before);
+	});
+	it('段首由样式生成的编号占着第一行开头，其余各行照旧', () => {
+		const { engine, layout, measure } = setup();
+		const list = [0, 1, 2].map(() => {
+			const element = paragraph(`${story}<a data-after="外">灯</a>${story}`, 165);
+			element.dataset.before = '一、';
+			return element;
+		});
+		const { probe } = layout,
+			probed: number[] = [];
+		layout.probe = (items) => {
+			if (items.length) probed.push(items.length);
+			return probe(items);
+		};
+		engine.typeset(list);
+		for (const element of list) {
+			expect(engine.inspect(element)).toMatchObject({ status: 'set', rounds: 0 });
+			const [first, ...rest] = spans(engine, measure)(element);
+			expect(first).toEqual([20, 165]);
+			expect(rest.every(([start, end]) => start === 0 && end === 165)).toBe(true);
+		}
+		// 编号互不影响，三段一起量，不必一段一段来。
+		expect(probed).toEqual([3, 3]);
+	});
+	it('某一行更高时，浮动旁边少一行，按实际行高重排', () => {
+		const { engine, styles, measure } = setup(),
+			element = paragraph(
+				`<b data-width="35" data-lines="3">首</b><i data-tall="45">傍</i>${story}${story}`,
+				165,
+			);
+		styles.set(element.querySelector('b') as Element, { cssFloat: 'left' });
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toMatchObject({ status: 'set', rounds: 1 });
+		expect(spans(engine, measure)(element).map(([start]) => start)).toEqual([35, 35, 0, 0, 0]);
+	});
+	it('前面兄弟里的浮动一样让开', () => {
+		const { engine, floats, measure } = setup();
+		const list = [story, story.slice(0, 26), story].map((text) => paragraph(text, 165));
+		floats.push({ side: 'right', width: 60, top: 0, bottom: 130 });
+		engine.typeset(list);
+		const [first, second, third] = list.map(spans(engine, measure));
+		expect(first?.every(([start, end]) => start === 0 && end === 105)).toBe(true);
+		expect(second?.[0]).toEqual([0, 105]);
+		expect(third?.every(([, end]) => end === 165)).toBe(true);
+		expect(list.every((element) => engine.inspect(element)?.status === 'set')).toBe(true);
+	});
+	it.each([
+		// 整词不拆，比浏览器自己排的多一行，后一段退到浮动下面。
+		['变长', Array(4).fill('watercolour').join(' '), [3, 4], [0, 165]],
+		// 标点能挤，比浏览器自己排的少一行，后一段挪到浮动旁边。
+		['变短', Array(9).fill('水，灯').join('，'), [4, 3], [0, 105]],
+	])('段落按先后排，前一段%s，后一段跟着改', (_, text, [native, set], span) => {
+		const { engine, floats, layout, measure } = setup();
+		const first = paragraph(text, 165),
+			second = paragraph(story, 165);
+		floats.push({ side: 'right', width: 60, top: 0, bottom: 70 });
+		expect(layout.box(first).height).toBe((native ?? 0) * 20);
+		engine.typeset([second, first]);
+		expect(layout.box(first).height).toBe((set ?? 0) * 20);
+		expect(engine.inspect(first)?.status).toBe('set');
+		expect(spans(engine, measure)(second)).toEqual([span, [0, 165]]);
+	});
+	it('旁边窄得放不下字，或者怎么排都对不上，就保持浏览器原来的排法', () => {
+		const { engine, floats, layout } = setup(),
+			element = paragraph(story, 165),
+			before = element.outerHTML;
+		floats.push({ side: 'left', width: 165, top: 0, bottom: 40 });
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toEqual({ status: 'skipped', reason: 'float' });
+		// 剩下的地方放得下字，放不下这张图。
+		floats.splice(0, 1, { side: 'left', width: 120, top: 0, bottom: 40 });
+		const wide = paragraph(`<img width="60">${story}`, 165);
+		engine.typeset([element, wide]);
+		expect(engine.inspect(element)?.status).toBe('set');
+		expect(engine.inspect(wide)?.status).toBe('set');
+		element.remove();
+		engine.typeset([wide]);
+		expect(engine.inspect(wide)).toEqual({ status: 'skipped', reason: 'float' });
+		wide.replaceWith(element);
+		floats.splice(0, 1, { side: 'left', width: 50, top: 0, bottom: 40 });
+		const { probe } = layout;
+		let shift = 0;
+		layout.probe = (items) => {
+			shift += 3;
+			return probe(items).map((rows) => rows.map((row) => ({ ...row, right: row.right - shift })));
+		};
+		// 每一行都比空行高一点，就得反复复核。
+		layout.tops = (items) => items.map(({ ends }) => [0, ...ends].map((_, i) => i * 21));
+		element.innerHTML = `<i data-tall="21">${story}</i>`;
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toEqual({ status: 'skipped', reason: 'float' });
+		element.innerHTML = story;
+		expect(element.outerHTML).toBe(before);
+	});
+});
+
+describe('选区', () => {
+	it('选着文字的段落等选区离开再排，中途撤销就不排了', () => {
+		const { engine } = setup();
+		const [first, second] = [paragraph(), paragraph()];
+		// happy-dom 的 containsNode 把选区外的节点也算进来。
+		vi.spyOn(Selection.prototype, 'containsNode').mockReturnValue(false);
+		select(first);
+		engine.typeset([first, second]);
+		expect(engine.inspect(first)).toEqual({ status: 'waiting' });
+		expect(engine.inspect(second)?.status).toBe('set');
+		select();
+		expect(engine.inspect(first)?.status).toBe('set');
+		select(second);
+		engine.typeset([second]);
+		engine.reset([second]);
+		select();
+		expect(engine.inspect(second)).toBeUndefined();
+	});
+});
+
+/** 替换掉观察器与调度，按需触发。 */
+function observers() {
+	type Callback = (entries: unknown[]) => void;
+	const callbacks: Record<string, Callback> = {};
+	const observed = new Set<Element>();
+	const stub = (name: string) =>
+		class {
+			constructor(callback: Callback) {
+				callbacks[name] = callback;
+			}
+			observe(element: Element) {
+				observed.add(element);
+			}
+			unobserve(element: Element) {
+				observed.delete(element);
+			}
+			disconnect() {
+				observed.clear();
+			}
+		};
+	vi.stubGlobal('IntersectionObserver', stub('intersection'));
+	vi.stubGlobal('ResizeObserver', stub('resize'));
+	const frames: (() => void)[] = [],
+		idles: (() => void)[] = [];
+	vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run));
+	vi.stubGlobal('cancelAnimationFrame', () => undefined);
+	window.requestIdleCallback = ((run: (deadline: IdleDeadline) => void) =>
+		idles.push(() => run({ didTimeout: true, timeRemaining: () => 10 }))) as never;
+	window.cancelIdleCallback = () => undefined;
+	const fonts = new EventTarget();
+	Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+	const drain = (queue: (() => void)[]) => {
+		while (queue.length) queue.shift()?.();
+	};
+	return {
+		observed,
+		frame: () => drain(frames),
+		idle: () => drain(idles),
+		show: (target: Element, isIntersecting = true) =>
+			callbacks.intersection?.([{ target, isIntersecting }]),
+		width: (element: HTMLElement, width: number) => {
+			element.dataset.width = String(width);
+			callbacks.resize?.([{ target: element, contentRect: { width } }]);
+		},
+		size: (target: Element, width: number, height: number) =>
+			callbacks.resize?.([{ target, contentRect: { width, height } }]),
+		load: (...families: string[]) =>
+			fonts.dispatchEvent(
+				Object.assign(new Event('loadingdone'), {
+					fontfaces: families.map((family) => ({ family })),
+				}),
+			),
+	};
+}
+const mutated = () => new Promise((resolve) => setTimeout(resolve));
+
+describe('跟踪', () => {
+	const place = (element: Element, top: number) =>
+		vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 105, 60));
+
+	it('首屏附近当场排好，远处的等空闲，停止后全部还原', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const near = paragraph(),
+			far = Array.from({ length: 30 }, () => paragraph());
+		place(near, 100);
+		for (const element of far) place(element, 9000);
+		const stop = engine.watch(document, 'p');
+		expect(near.dataset.pz).toBeTruthy();
+		expect(far.some((element) => element.dataset.pz)).toBe(false);
+		for (const element of far) events.show(element, false);
+		events.idle();
+		expect(far.every((element) => element.dataset.pz)).toBe(true);
+		stop();
+		expect(near.outerHTML).toBe(`<p data-width="105">${story}</p>`);
+		expect(events.observed.size).toBe(0);
+		expect(document.head.children).toHaveLength(0);
+	});
+	it('后来加进来的段落不等下一帧，当场排好', async () => {
+		const events = observers(),
+			{ engine } = setup();
+		const stop = engine.watch(document, 'p');
+		const [late, hidden] = [paragraph(), paragraph()];
+		place(late, 100);
+		await mutated();
+		expect(late.dataset.pz).toBeTruthy();
+		// 还没有大小的等看得见再说。
+		expect(hidden.dataset.pz).toBeUndefined();
+		events.show(hidden);
+		events.frame();
+		expect(hidden.dataset.pz).toBeTruthy();
+		stop();
+	});
+	it('换宽后先排近处；没轮到的段落先交还给浏览器', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const [near, far] = [paragraph(), paragraph()];
+		place(near, 100);
+		place(far, 100);
+		const stop = engine.watch(document, 'p');
+		events.show(near);
+		events.show(far, false);
+		events.width(near, 105);
+		events.frame();
+		const marks = () => [near, far].map((element) => element.dataset.pz);
+		expect(marks()).toEqual(['set', 'set']);
+		events.width(near, 84);
+		events.width(far, 84);
+		expect(marks()).toEqual(['stale', 'stale']);
+		events.frame();
+		expect(marks()).toEqual(['set', 'stale']);
+		events.idle();
+		expect(marks()).toEqual(['set', 'set']);
+		expect(engine.inspect(near)?.plan?.lines[0]?.available).toBe(84);
+		stop();
+	});
+	it('宽度带小数时，首次尺寸通知和计算样式差一丝不算换宽', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const element = paragraph(story, 105.312);
+		place(element, 100);
+		const stop = engine.watch(document, 'p');
+		events.width(element, 105.3125);
+		expect(element.dataset.pz).toBe('set');
+		events.width(element, 105.328125);
+		expect(element.dataset.pz).toBe('stale');
+		stop();
+	});
+	it('收起来再展开不重排；第一次有大小的段落只排它自己', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const [shown, hidden] = [paragraph(), paragraph(story, 0)];
+		place(shown, 100);
+		const stop = engine.watch(document, 'p');
+		events.show(shown);
+		events.show(hidden, false);
+		events.frame();
+		events.idle();
+		expect(engine.inspect(hidden)?.reason).toBe('narrow');
+		const { plan } = engine.inspect(shown) ?? {};
+		events.size(shown, 0, 0);
+		events.width(shown, 105);
+		events.width(hidden, 105);
+		events.frame();
+		events.idle();
+		expect(engine.inspect(shown)?.plan).toBe(plan);
+		expect(hidden.dataset.pz).toBe('set');
+		stop();
+	});
+	it('重排带首字下沉的段落时，先撤掉旧的一版再量首字旁边的行', () => {
+		const events = observers(),
+			{ engine, styles, layout } = setup(),
+			element = paragraph(`<b data-width="35" data-lines="2">首</b>${story}`);
+		styles.set(element.querySelector('b') as Element, { cssFloat: 'left' });
+		const { probe } = layout,
+			dirty: boolean[] = [];
+		layout.probe = (items) => {
+			if (items.length) dirty.push('bt' in element.dataset);
+			return probe(items);
+		};
+		place(element, 165);
+		const stop = engine.watch(document, 'p');
+		events.show(element);
+		events.frame();
+		events.width(element, 145);
+		events.frame();
+		expect(dirty).toEqual([false, false]);
+		expect(engine.inspect(element)?.status).toBe('set');
+		stop();
+	});
+	it('段内的图片、公式换了大小，或者字号变了，当场重排', () => {
+		const events = observers(),
+			{ engine, styles } = setup();
+		const element = paragraph(`${story}<img width="0">${story}`),
+			image = element.querySelector('img') as HTMLImageElement;
+		place(element, 100);
+		const stop = engine.watch(document, 'p');
+		const check = (change: () => void) => {
+			const before = engine.inspect(element)?.plan;
+			change();
+			const { plan, error, status } = engine.inspect(element) ?? {};
+			expect(status).toBe('set');
+			expect(plan).not.toBe(before);
+			expect(error).toBeLessThan(0.2);
+			return plan;
+		};
+		const loaded = (type: string) => image.dispatchEvent(new Event(type));
+		const { plan } = engine.inspect(element) ?? {};
+		loaded('load');
+		expect(engine.inspect(element)?.plan).toBe(plan);
+		image.width = 40;
+		check(() => loaded('load'));
+		image.width = 16;
+		check(() => loaded('error'));
+		image.width = 30;
+		check(() => events.load('Formula'));
+		const count = check(() => {
+			styles.set(element, { fontSize: '12px' });
+			events.size(element, 105, 500);
+		})?.lines.length;
+		expect(count).toBeGreaterThan(plan?.lines.length ?? 0);
+		stop();
+	});
+	it('浮动的图片载入、加进来、拿走，或者上面的内容变高，旁边的段落都跟着重排', async () => {
+		const events = observers(),
+			{ engine, floats, measure } = setup();
+		const figure = document.createElement('figure');
+		figure.innerHTML = '<img>';
+		let cssFloat = 'none';
+		vi.stubGlobal('getComputedStyle', (element: Element) => ({
+			cssFloat: element === figure ? cssFloat : 'none',
+		}));
+		document.body.append(figure);
+		const list = [0, 1, 2].map(() => paragraph(story, 165));
+		for (const element of list) place(element, 100);
+		const stop = engine.watch(document.body, 'p');
+		/** 每一段里让开浮动的行数。 */
+		const yielded = () =>
+			list.map(
+				(element) =>
+					engine.inspect(element)?.plan?.lines.filter(({ available }) => available < 110).length,
+			);
+		/** 除了行尾标点伸出去的一点，没有文字冒出版心。 */
+		const tidy = () =>
+			list.every((element) => [...measure(element).values()].every((end) => end < 165 + 6));
+		const load = () => figure.querySelector('img')?.dispatchEvent(new Event('load'));
+		const float = { side: 'left' as const, width: 60, top: 0, bottom: 130 };
+		floats.push(float);
+		load();
+		expect(yielded()).toEqual([0, 0, 0]);
+		expect(tidy()).toBe(false);
+		cssFloat = 'left';
+		load();
+		const rows = engine.inspect(list[0] as HTMLElement)?.plan?.lines.length ?? 0;
+		expect(yielded()).toEqual([rows, 7 - rows, 0]);
+		expect(tidy()).toBe(true);
+		// 上面的图片比浮动晚载入，把浮动和段落的相对位置推开。
+		float.bottom = 50;
+		events.size(document.body, 165, 900);
+		expect(yielded()).toEqual([3, 0, 0]);
+		expect(tidy()).toBe(true);
+		floats.length = 0;
+		figure.remove();
+		await mutated();
+		expect(yielded()).toEqual([0, 0, 0]);
+		floats.push(float);
+		document.body.prepend(figure);
+		await mutated();
+		expect(yielded()).toEqual([3, 0, 0]);
+		expect(tidy()).toBe(true);
+		stop();
+	});
+	it('用到的字体晚到才重排，无关的字体不理会', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const element = paragraph();
+		place(element, 100);
+		const stop = engine.watch(document, 'p');
+		events.show(element);
+		events.frame();
+		events.load('Icons');
+		expect(element.dataset.pz).toBe('set');
+		events.load('"Song"');
+		expect(element.dataset.pz).toBe('stale');
+		events.frame();
+		expect(element.dataset.pz).toBe('set');
+		stop();
+	});
+	it('选区离开后按最新的宽度排', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const element = paragraph();
+		place(element, 100);
+		select(element);
+		const stop = engine.watch(document, 'p');
+		events.show(element);
+		events.width(element, 105);
+		events.width(element, 84);
+		events.frame();
+		expect(element.dataset.pz).toBeUndefined();
+		select();
+		events.frame();
+		expect(engine.inspect(element)?.plan?.lines[0]?.available).toBe(84);
+		stop();
+	});
+	it.each([true, false])('整块替换后清理旧段落、接管新段落，影子树：%s', async (shadow) => {
+		const events = observers(),
+			{ engine } = setup();
+		const host = document.createElement('div');
+		document.body.append(host);
+		const root = shadow ? host.attachShadow({ mode: 'open' }) : host;
+		const section = document.createElement('section'),
+			first = paragraph();
+		section.append(first);
+		root.append(section);
+		const stop = engine.watch(root, 'section p');
+		events.show(first);
+		events.frame();
+		expect(first.dataset.pz).toBeTruthy();
+		const next = document.createElement('section'),
+			second = paragraph();
+		next.append(second);
+		section.replaceWith(next);
+		await mutated();
+		expect(first.dataset.pz).toBeUndefined();
+		expect(events.observed).toEqual(new Set([host, second]));
+		events.show(second);
+		events.frame();
+		expect(second.dataset.pz).toBeTruthy();
+		stop();
+	});
+});
+
+describe('浏览器量宽', () => {
+	it('按页面样本挑垫字，换算大小写，认出能换全宽的标点', () => {
+		// 画布单独量数字时用了另一种字形，垫一个西文字母才和页面一致。
+		const measured: string[] = [];
+		const context = {
+			measureText(text: string) {
+				measured.push(text);
+				const latin = text.startsWith('n\u200d');
+				return {
+					width: [...text].length * (latin || /[A-Z]/u.test(text) ? 5 : 8) - (latin ? 5 : 0),
+				};
+			},
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+			this: HTMLElement,
+		) {
+			const { length } = [...(this.textContent ?? '')];
+			const full = this.style.fontVariantEastAsian === 'full-width' && this.textContent !== '’';
+			return new DOMRect(0, 0, length * (full ? 16 : 5), 20);
+		});
+		const layout = browserLayout();
+		const key = {
+			font: '16px serif',
+			lang: 'en',
+			kerning: 'auto',
+			caps: 'normal',
+			transform: 'uppercase',
+		};
+		expect(layout.fullWidth(key)).toBe('—“”‘');
+		expect(layout.font(key).measure('river', 16)).toBe(25);
+		expect(measured).toContain('RIVER');
+		expect(layout.font(key).measure('15', 16)).toBe(10);
+		expect(measured.at(-2)).toBe('n\u200d15');
+		expect(layout.font(key)).toBe(layout.font({ ...key }));
+	});
+});

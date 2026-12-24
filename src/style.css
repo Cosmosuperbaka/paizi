@@ -1,0 +1,66 @@
+/*
+ * 引擎接管的段落不让浏览器自己折行：行尾由 .pz-break 的生成内容换行，行内间距写在各串的
+ * 行内样式里。生成内容不进入选区与复制，删掉这些元素就是原来的段落。
+ * 打印时行宽另算，整段交还给浏览器排。
+ */
+@media not print {
+	/* 都标成 important：页面给段落写的 text-wrap、hyphens 之类只要盖过一条，断行就全错了。 */
+	.pz-set {
+		white-space: nowrap !important;
+		text-align-last: auto !important;
+		hyphens: manual !important;
+		/* 标点空白与中西间距都由引擎给出，浏览器再加一份就会重复。 */
+		text-spacing-trim: space-all !important;
+		text-autospace: no-autospace !important;
+	}
+	/* 宽度、字体或内容刚变，还没轮到重排的段落先交还给浏览器折行，免得沿用旧的断行。 */
+	.pz-set[data-pz="stale"] {
+		white-space: normal !important;
+	}
+	[data-pz="stale"] .pz-run {
+		margin-inline-start: 0 !important;
+		letter-spacing: inherit !important;
+		word-spacing: inherit !important;
+	}
+	[data-pz="stale"] .pz-break {
+		display: none;
+	}
+	/* 断在哪里由引擎决定，留着它浏览器可能在行首再断一次。 */
+	.pz-set wbr {
+		display: none;
+	}
+	.pz-break::before {
+		content: "\A";
+		white-space: pre;
+	}
+	.pz-hyphen::before {
+		content: "-\A";
+		/* biome-ignore lint/suspicious/noDuplicateProperties: 不认识替代文字写法的浏览器退回上一行 */
+		content: "-\A" / "";
+	}
+	.pz-full {
+		font-variant-east-asian: full-width;
+	}
+	/* 段落不折行是引擎的事，行内块、浮动与浮层里面照旧。 */
+	.pz-atom {
+		white-space: normal;
+	}
+	/* 量版心用的空行：两枚零宽的标记隔一个空格，两端对齐会把它们撑到这一行的两头。 */
+	.pz-probe {
+		text-align: justify !important;
+		text-align-last: justify !important;
+		text-justify: auto !important;
+	}
+	.pz-pin {
+		display: inline-block;
+		inline-size: 0;
+		vertical-align: top;
+	}
+}
+@media print {
+	.pz-run {
+		margin-inline-start: 0 !important;
+		letter-spacing: inherit !important;
+		word-spacing: inherit !important;
+	}
+}
