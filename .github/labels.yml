@@ -61,6 +61,9 @@
 - name: help wanted
   color: 008672
   description: 欢迎社区协助
+- name: accessibility
+  color: f143ab
+  description: 键盘、读屏、对比度等使用上的障碍
 - name: question
   color: d876e3
   description: 使用方式或行为咨询
