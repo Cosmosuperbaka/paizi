@@ -15,6 +15,11 @@ export const text = (value: string, extra: Partial<TextFragment> = {}): TextFrag
 	fullWidth: '“”‘’—',
 	...extra,
 });
+/** 测试字体里合成一个字形的字母。 */
+export const ligatures = ['ffi', 'ff', 'fi'];
+/** 从 at 起的几个字母合成了一个字形，没有就是一个。 */
+export const joined = (value: string, at: number, joins: readonly string[] = []) =>
+	joins.find((item) => value.startsWith(item, at))?.length ?? 1;
 export const atom = (size: number, attachPrevious = false): Fragment => ({
 	kind: 'atom',
 	width: size,
@@ -46,13 +51,14 @@ const pieces = [
 	...['水位', '的', '一盏灯', '我', '河', '了', '重新', '慢慢地', '二〇二六年'],
 	...['，', '。', '、', '；', '“', '”', '（', '）', '《', '》', '——', '……', '？', '·'],
 	...[' ', ' ', ' ab ', 'word', ' 3 ', '15', ' to ', 'to ', 'longerword', 'a-b', 'path/to/file'],
+	...[' office ', 'the first '],
 ];
 /** 随机段落：中文、西文、标点、行内代码、图片、带内边距的元素和软连字符混在一起。 */
 export function paragraph({ int, next, pick }: Random, length = 6 + int(9)): Fragment[] {
 	const result: Fragment[] = [];
 	for (let i = 0; i < length; i++) {
 		const kind = next();
-		if (kind < 0.72) result.push(text(pick(pieces)));
+		if (kind < 0.72) result.push(text(pick(pieces), { ligatures }));
 		else if (kind < 0.78) result.push(text(pick(['x = 1', 'fooBar', 'a_b.c']), { code: true }));
 		else if (kind < 0.82) result.push(text(pick(pieces), { size: 8 }));
 		else if (kind < 0.86) result.push(atom(5 + int(20), next() < 0.3));
@@ -68,7 +74,7 @@ export function paragraph({ int, next, pick }: Random, length = 6 + int(9)): Fra
 
 /**
  * 照浏览器的算法重算一行的宽度，不碰引擎内部的数据：逐字取宽，加上所在串的字距、词距与前边距；
- * 连续空白折成一个，行首行尾的空白收掉。
+ * 一个连字只有一份字距，连续空白折成一个，行首行尾的空白收掉。
  */
 export function rendered(plan: Plan, line: Line) {
 	const { fragments } = plan;
@@ -92,6 +98,8 @@ export function rendered(plan: Plan, line: Line) {
 		if (item.kind !== 'text') continue;
 		const begin = f === line.start.fragment ? line.start.offset : 0,
 			end = f === line.end.fragment ? line.end.offset : item.text.length;
+		// 前面的字母合成的字形到哪里为止。
+		let glyph = begin;
 		for (let i = begin; i < end; i++) {
 			const char = item.text.charAt(i);
 			const run = line.runs.find(
@@ -107,8 +115,11 @@ export function rendered(plan: Plan, line: Line) {
 			total += pending ?? 0;
 			pending = undefined;
 			started = true;
-			total +=
-				(run?.fullWidth ? item.size : item.font.measure(char, item.size)) + (run?.letter ?? 0);
+			total += run?.fullWidth ? item.size : item.font.measure(char, item.size);
+			if (i >= glyph) {
+				total += run?.letter ?? 0;
+				glyph = i + joined(item.text.slice(0, run ? run.end.offset : end), i, item.ligatures);
+			}
 			if (item.font.measure(char, item.size) && item.tracking) total += item.tracking;
 		}
 	}

@@ -20,6 +20,7 @@
 	}
 	[data-pz="stale"] .pz-run {
 		margin-inline-start: 0 !important;
+		font-feature-settings: inherit !important;
 		letter-spacing: inherit !important;
 		word-spacing: inherit !important;
 	}
@@ -70,6 +71,7 @@
 @media print {
 	.pz-run {
 		margin-inline-start: 0 !important;
+		font-feature-settings: inherit !important;
 		letter-spacing: inherit !important;
 		word-spacing: inherit !important;
 	}

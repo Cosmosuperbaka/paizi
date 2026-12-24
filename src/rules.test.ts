@@ -1,6 +1,15 @@
 /** biome-ignore-all lint/style/noNonNullAssertion: 列下标由同一次切分给出。 */
 import { describe, expect, it, vi } from 'vitest';
-import { atom, edge, font, text, width } from '../fixtures/paragraph.ts';
+import {
+	atom,
+	edge,
+	font,
+	joined,
+	ligatures,
+	rendered,
+	text,
+	width,
+} from '../fixtures/paragraph.ts';
 import {
 	defaults,
 	type Fragment,
@@ -572,6 +581,90 @@ describe('西文的松紧', () => {
 	])('按词数认出西文段落：%s', (value, western) => {
 		const p = readParagraph([text(value)], {});
 		expect(new Geometry(p.sections[0]!, p).western).toBe(western);
+	});
+	const words =
+		'The first lantern flickered twice before the office windows went dark, and the river kept its own slow counsel until morning.';
+	/** 一串行宽下拉满或收紧了的行。字号取大，字距取整就看不出来。 */
+	const filled = (extra = {}) =>
+		Array.from({ length: 40 }, (_, i) =>
+			lay([text(words, { size: 100, ...extra })], 900 + i * 37),
+		).flatMap((plan) =>
+			plan.lines
+				.slice(0, -1)
+				.filter(({ used, available }) => Math.abs(used - available) < 0.1)
+				.map((line) => ({ plan, line })),
+		);
+	/** 从空白或串首算起，每个字素各有多少字距。 */
+	const letters = ({ plan, line }: ReturnType<typeof filled>[number]) => {
+		const value = rows(plan)[plan.lines.indexOf(line)]!.trimEnd();
+		return [...value].map(
+			(_, i) =>
+				line.runs.find(({ start, end }) => {
+					const at = line.start.offset + i;
+					return start.offset <= at && at < end.offset;
+				})?.letter ?? 0,
+		);
+	};
+
+	it('字距和词距按同一个比例伸缩，到顶以后全由词距承担', () => {
+		const limit = 1 - defaults.wordMin,
+			lines = filled().map(({ line }) => line);
+		for (const { looseness, tracking } of lines)
+			expect(tracking / defaults.latin.tracking).toBeCloseTo(
+				Math.max(-1, Math.min(1, looseness / limit)),
+				1,
+			);
+		expect(lines.some(({ looseness }) => looseness < -limit / 2)).toBe(true);
+		expect(lines.some(({ looseness }) => looseness > limit)).toBe(true);
+	});
+	it('一行里的字母和空格动得一样多，连字不拆开', () => {
+		let joins = 0;
+		for (const item of filled({ ligatures })) {
+			expect(new Set(letters(item)).size).toBe(1);
+			for (const { start, end } of item.line.runs)
+				for (let at = start.offset; at < end.offset; at++) {
+					const length = joined(words, at, ligatures);
+					if (length > 1) joins++;
+					expect(at + length).toBeLessThanOrEqual(end.offset);
+				}
+		}
+		expect(joins).toBeGreaterThan(10);
+	});
+	it('断词正好拆开连字时，后半截在下一行自成一个字形', () => {
+		let split = 0;
+		for (let width = 900; width < 1500; width += 37) {
+			const plan = lay([text('office '.repeat(24), { size: 100, ligatures })], width, {
+				hyphenate: () => [2],
+				parameters: { protrusion: 0 },
+			});
+			plan.lines.forEach((line, i) => {
+				if (rows(plan)[i]!.startsWith('fice') && line.tracking) split++;
+				expect(rendered(plan, line)).toBeCloseTo(line.used - (line.hyphen ? 50 : 0), 6);
+			});
+		}
+		expect(split).toBeGreaterThan(10);
+	});
+	it.each([
+		['字形只能落在整像素上的', { rigid: true }],
+		['代码', { code: true }],
+	])('%s不动字距', (_, extra) => {
+		const lines = filled(extra);
+		expect(lines.length).toBeGreaterThan(10);
+		for (const item of lines) {
+			expect(item.line.tracking).toBe(0);
+			expect(new Set(letters(item))).toEqual(new Set([0]));
+		}
+	});
+	it('中文段落里的英文不动字距，免得和旁边的行不一样', () => {
+		for (let width = 100; width < 200; width += 9)
+			for (const { tracking } of lay('傍晚的风吹过 river bank 两岸，灯一盏一盏亮起来。', width)
+				.lines)
+				expect(tracking).toBe(0);
+	});
+	it('末行跟着上一行放宽时，不会冒出版心', () => {
+		for (let width = 60; width < 400; width += 0.7)
+			for (const { used, available } of lay(words, width).lines)
+				expect(used).toBeLessThanOrEqual(available + 0.021);
 	});
 });
 

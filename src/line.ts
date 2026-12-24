@@ -1,5 +1,5 @@
 /** biome-ignore-all lint/style/noNonNullAssertion: 列下标由同一次切分或已检查的区间给出。 */
-import type { Line, Mode, Position, Run, Tone } from './model.ts';
+import type { Line, Mode, Position, Run, TextFragment, Tone } from './model.ts';
 import { K, type Paragraph, position, type Section } from './prepare.ts';
 import {
 	ASCII_NO_END,
@@ -19,6 +19,9 @@ const LEGAL = 1,
 	EMERGENCY = 2;
 const emergencies = new Set(['紧急拆词', '数字组合', '协议分隔']);
 const letter = /^\p{L}/u;
+/** 动得了字距的文字。 */
+const elastic = (style: TextFragment | undefined): style is TextFragment =>
+	!!style && !style.code && !style.rigid;
 
 /** 一节文字的前缀和与逐接缝属性。下标 i 的接缝在第 i 个字素之前。 */
 export class Geometry {
@@ -52,11 +55,15 @@ export class Geometry {
 	/** 西文词距所在的接缝，河流只看它们。 */
 	readonly spaces: number[] = [];
 	readonly spaceIndex: Int32Array;
-	/** 西文字母（连同词间空格）的字号前缀和，字距按它分担放宽。 */
-	readonly letters: Float64Array;
+	/** 西文字形（连同词间空格）的字号前缀和，字距乘上它就是分担掉的宽度。 */
+	readonly glyphs: Float64Array;
+	/** 从这里起行时要扣掉多少：收掉的空格不在行内；连字正好从中断开，后一半又自成一个字形。 */
+	readonly lead: Float64Array;
 	readonly orphanAfter: number;
 	readonly western: boolean;
 	readonly tone: Tone;
+	/** 词距放宽到几成时字距用满。和收紧时一样，两者同时到头。 */
+	readonly full: number;
 	/** 四类空白的权重与它的平方根，以及从小到大的次序。 */
 	readonly weights: number[];
 	readonly roots: number[];
@@ -89,7 +96,8 @@ export class Geometry {
 		this.startWord = new Int32Array(n + 1);
 		this.endWord = new Int32Array(n + 1);
 		this.spaceIndex = new Int32Array(n + 2);
-		this.letters = column();
+		this.glyphs = column();
+		this.lead = column();
 		let at = n,
 			content = 0,
 			han = 0,
@@ -103,10 +111,12 @@ export class Geometry {
 		}
 		this.western = han < words;
 		this.tone = this.western ? q.latin : q.han;
+		this.full = Math.max(1 - q.wordMin, 1e-6);
 		this.weights = q.squeeze.map((weight) => Math.max(weight, 1e-6));
 		this.roots = this.weights.map(Math.sqrt);
 		this.order = [0, 1, 2, 3].sort((x, y) => this.weights[x]! - this.weights[y]!);
 		this.words();
+		const glyphs = this.tone.tracking ? this.shapes() : undefined;
 		const glyph = (text: string, i: number) => p.measure(text, a.style[i]!);
 		/** 靠特性换成全宽的，量到的是换之前的字形，不作数。 */
 		const inkOf = (i: number) => (a.full[i] ? undefined : a.style[i]?.ink?.[a.text[i]!]);
@@ -227,20 +237,24 @@ export class Geometry {
 			this.air[i + 1] = this.air[i]! + this.seam[i]!;
 			this.natural[i + 1] =
 				this.natural[i]! + a.width[i]! + a.before[i]! + a.after[i]! + this.joint[i]!;
+			let share = 0;
+			if (glyphs) {
+				const space = elastic(spaceStyle) ? spaceStyle.size : 0;
+				share = Math.max(0, glyphs[i]!) + space;
+				this.lead[i] = space + Math.min(0, glyphs[i]!);
+			}
+			this.glyphs[i + 1] = this.glyphs[i]! + share;
 			const sides = k === K.dot ? 2 : 1;
 			for (let t = 0; t < 4; t++) {
 				const cap = this.caps[t]!;
 				cap[i + 1] =
 					cap[i]! +
 					(this.gapTier[i] === t ? capacity : 0) +
+					(t ? 0 : share * this.tone.tracking) +
 					(this.half[i] && this.tier[i] === t ? this.half[i]! * sides : 0) -
 					(taken >= 0 && this.tier[taken] === t ? discount : 0);
 			}
 			this.spaceIndex[i + 1] = this.spaces.length;
-			this.letters[i + 1] =
-				this.letters[i]! +
-				(k === K.word && style && !style.code ? size : 0) +
-				(spaceStyle && !spaceStyle.code ? spaceStyle.size : 0);
 			if (a.rule[i] === '断词') {
 				const width = glyph('-', i - 1);
 				this.hyphenOut[i] = width * PROTRUDE_END['-']! * q.protrusion;
@@ -281,6 +295,30 @@ export class Geometry {
 			}
 			i = end;
 		}
+	}
+
+	/** 每个西文字母的字号。并进前一个字母、不再自成一个字形的记成负数。 */
+	private shapes() {
+		const { a } = this,
+			result = new Float64Array(a.text.length);
+		for (const [start, end] of a.units) {
+			if (a.kind[start] !== K.word) continue;
+			for (let s = start, e = s; s < end; s = e) {
+				const style = a.style[s];
+				while (e < end && a.style[e] === style) e++;
+				if (!elastic(style)) continue;
+				result.fill(style.size, s, e);
+				const word = a.text.slice(s, e).join(''),
+					joins = style.ligatures?.filter((text) => word.includes(text));
+				if (!joins?.length || word.length !== e - s) continue;
+				for (let i = 0; i < word.length; ) {
+					const { length } = joins.find((text) => word.startsWith(text, i)) ?? '';
+					if (length) result.fill(-style.size, s + i + 1, s + i + length);
+					i += length || 1;
+				}
+			}
+		}
+		return result;
 	}
 
 	private boundary(i: number) {
@@ -390,6 +428,8 @@ export class Evaluation {
 	cost = 0;
 	overflow = 0;
 	orphan = false;
+	/** 西文字距用掉了几成，收紧为负。 */
+	tracking = 0;
 	/** 没有拉满，右侧留白。 */
 	ragged = false;
 	head = 0;
@@ -409,23 +449,16 @@ export interface Goal {
 const evident = 0.1;
 /** 占到几成就开始像段落的结尾。 */
 const hollow = 0.2;
-/** 词距放宽到多少倍时字距开始分担、到多少倍时用满。 */
-const share = { from: 0.25, to: 0.5 };
-const shared = (x: number) => Math.min(1, Math.max(0, (x - share.from) / (share.to - share.from)));
+/** 行内西文字形合计的字号。 */
+const lettering = (g: Geometry, s: number, e: number) => g.glyphs[e]! - g.glyphs[s]! - g.lead[s]!;
 
-/** 行内西文字母合计的字号，行首收掉的空格不算。字距乘上它就是分担掉的宽度。 */
-function lettering(g: Geometry, s: number, e: number) {
-	const lead = g.a.spaceStyle[s];
-	return g.letters[e]! - g.letters[s]! - (lead && !lead.code ? lead.size : 0);
-}
-
-/** 把余量摊到各缝，返回相对放宽。西文行超过一定程度后字距也分担一点。 */
-function stretch(slack: number, air: number, letters: number) {
-	const x = slack / air;
-	if (!letters || x <= share.from) return x;
-	const ramp = letters / (share.to - share.from),
-		partial = (slack + ramp * share.from) / (air + ramp);
-	return partial <= share.to ? partial : (slack - letters) / air;
+/**
+ * 把余量摊到各缝，返回相对放宽。西文行的字距跟着词距一起动，词距放宽到 full 时字距用满，
+ * 往后全由词距承担。
+ */
+function stretch(slack: number, air: number, letters: number, full: number) {
+	const x = slack / (air + letters / full);
+	return x <= full ? x : (slack - letters) / air;
 }
 
 export function evaluate(
@@ -453,10 +486,12 @@ export function evaluate(
 		(a.rightBarrier[end] || g.hyphen[e] ? 0 : g.outEnd[end]!) +
 		g.hyphen[e]!;
 	const air = g.air[e]! - g.air[s]! - g.seam[s]!,
+		letters = lettering(g, s, e) * tone.tracking,
 		{ caps, ratios } = out,
 		need = natural - width;
 	let strain = 0;
 	ratios.fill(0);
+	out.tracking = 0;
 	out.head = head;
 	out.tail = tail;
 	out.natural = natural;
@@ -470,6 +505,7 @@ export function evaluate(
 		for (let t = 0; t < 4; t++) {
 			const prefix = g.caps[t]!;
 			let cap = prefix[e]! - prefix[s]! - (g.gapTier[s] === t ? g.gapCap[s]! : 0);
+			if (!t) cap -= tone.tracking * g.lead[s]!;
 			// 行首接缝不在行内：相邻标点已收的一侧退回来，再扣掉行缘默认收掉的。
 			const joint = g.adjacent[s]!;
 			if (joint) {
@@ -500,7 +536,8 @@ export function evaluate(
 			strain += q.overflow * (1 + excess / p.em);
 		}
 		out.used = width + excess;
-		out.looseness = -(need - excess) / Math.max(air, p.em / 2);
+		out.tracking = -ratios[0];
+		out.looseness = (ratios[0] * letters + excess - need) / Math.max(air, p.em / 2);
 	} else {
 		const slack = -need;
 		out.used = natural;
@@ -513,14 +550,14 @@ export function evaluate(
 		} else if (last) out.ragged = slack > q.tolerance;
 		else if (slack > q.tolerance) {
 			// 拉满与留白各有代价，取便宜的一种；两者都随空余递增，合起来仍然单调。
-			const letters = tone.tracking && lettering(g, s, e) * tone.tracking,
-				x = air > 0 ? stretch(slack, air, letters) : Infinity,
+			const x = air > 0 ? stretch(slack, air, letters, g.full) : Infinity,
 				stretched = x * x * x,
 				blank = slack / Math.max(width, 1),
 				[fixed, slope] = tone.shortfall,
 				short = fixed * Math.min(1, blank / evident) + slope * blank;
 			if (stretched <= short) {
 				out.looseness = x;
+				out.tracking = Math.min(1, x / g.full);
 				out.used = width;
 				strain = stretched;
 			} else {
@@ -695,21 +732,29 @@ export function materialize(
 	const { a, p, tone } = g,
 		air = g.air[e]! - g.air[s]! - g.seam[s]!,
 		locate = (n: number) => position(p.offsets, n);
-	if (goal.mode === 'justify' && g.western && e === a.text.length && upper && out.ragged) {
+	const letters = lettering(g, s, e),
+		{ ratios } = out,
 		// 末行不拉满，词距跟着上一行走一点，免得段尾突然变密。
-		const room = (width - out.natural) / Math.max(air, 1);
+		follows = goal.mode === 'justify' && g.western && e === a.text.length && upper && out.ragged;
+	if (follows) {
+		const room = stretch(width - out.natural, air, tone.tracking * letters, g.full);
 		out.looseness = Math.min(0.15, room, Math.max(0, upper.x));
-		out.used += out.looseness * air;
+		out.tracking = Math.min(1, out.looseness / g.full);
 	}
-	let loose = Math.max(0, out.looseness);
+	let loose = Math.max(0, out.looseness),
+		tracking = fixed ?? (letters ? tone.tracking * out.tracking : 0);
 	// 字距取到 1/60 px 的整数倍：有的浏览器按这个精度保存长度，一行几十个字母会积出明显的误差。
-	const step = 60 * p.em,
-		tracking = fixed ?? Math.round(tone.tracking * shared(loose) * step) / step;
-	if (loose && !out.ragged && air > 0)
-		loose = (out.used - out.natural - tracking * lettering(g, s, e)) / air;
+	// 取整差出来的归词距，没有词距可调的行就不取整。末行没有拉满，往小里取，免得冒出版心。
+	const words = tidy(out.caps[0] - tone.tracking * letters),
+		step = 60 * p.em,
+		round = follows ? Math.floor : Math.round;
+	if (loose ? air > 0 : words > 0) tracking = round(tracking * step) / step;
+	const tracked = tracking * letters;
+	if (follows) out.used = out.natural + loose * air + tracked;
+	else if (loose) loose = (out.used - out.natural - tracked) / air;
+	if (ratios[0]) ratios[0] = words > 0 ? (ratios[0] * out.caps[0] + tracked) / words : 0;
 	const left = new Float64Array(e - s),
-		right = new Float64Array(e - s),
-		{ ratios } = out;
+		right = new Float64Array(e - s);
 	const trimmed = (i: number, side: 'left' | 'right') =>
 		side === 'left'
 			? (i === s && out.head > 0) || (i > s && g.adjacent[i] === 1)
@@ -742,7 +787,7 @@ export function materialize(
 		carry = 0;
 		if (i === s && !a.leftBarrier[s] && (a.kind[s] !== K.open || out.head))
 			before -= g.outStart[s]!;
-		if (tracking && latin && style && !style.code) letter += tracking * style.size;
+		if (tracking && latin && elastic(style)) letter += tracking * style.size;
 		if (!spaced && seam) {
 			// 汉字后面的间距记在它自己的字距里。西文词尾和成对的破折号不能加字距，
 			// 那会拆开字偶与合字，留给后一个字素的前边距。
@@ -755,14 +800,16 @@ export function materialize(
 			const inWord = latin && i > s && a.kind[i - 1] === K.word && runs.touches(at);
 			runs.add(at, a.end[i]!, run, !run.letter && !run.before && !run.fullWidth && !inWord);
 		}
-		if (spaced && Math.abs(seam) > 1e-6) {
-			const own = a.spaceStyle[i + 1];
-			runs.add(a.space[i + 1]!, a.spaceEnd[i + 1]!, {
-				letter: tracking && own && !own.code ? tidy(tracking * own.size) : 0,
-				word: seam,
-				before: 0,
-				fullWidth: false,
-			});
+		if (spaced) {
+			const own = a.spaceStyle[i + 1],
+				letter = tracking && elastic(own) ? tidy(tracking * own.size) : 0;
+			if (letter || Math.abs(seam) > 1e-6)
+				runs.add(a.space[i + 1]!, a.spaceEnd[i + 1]!, {
+					letter,
+					word: seam,
+					before: 0,
+					fullWidth: false,
+				});
 		}
 	}
 	const rules = new Set<string>();
@@ -779,7 +826,9 @@ export function materialize(
 		outdent: g.hyphen[e] || a.rightBarrier[e - 1] ? 0 : g.outEnd[e - 1]!,
 		looseness: out.looseness,
 		tracking,
-		compression: [0, 1, 2, 3].map((t) => ratios[t]! * out.caps[t]!) as Line['compression'],
+		compression: [words, ...out.caps.slice(1)].map((cap, t) =>
+			ratios[t] ? ratios[t]! * cap : 0,
+		) as Line['compression'],
 		overflow: out.overflow,
 		orphan: out.orphan,
 		cost: out.cost,

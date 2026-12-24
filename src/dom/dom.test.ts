@@ -41,7 +41,7 @@ afterEach(() => {
 
 describe('读取', () => {
 	const read = (html: string, styles: [string, Record<string, string>][] = [], atoms?: string) => {
-		const fake = page(),
+		const fake = page({ ligatures: ['fi'] }),
 			element = paragraph(html);
 		for (const [selector, style] of styles)
 			for (const node of [element, ...element.querySelectorAll(selector)])
@@ -71,6 +71,20 @@ describe('读取', () => {
 		expect(list[3]).toMatchObject({ side: 'start', width: 3, barrier: true });
 		expect(list[4]).toMatchObject({ text: 'x', size: 9, code: true, lang: 'en' });
 		expect(list[2]).not.toHaveProperty('code');
+	});
+	it.each([
+		[{}, '"liga", "clig", "calt"', ['fi']],
+		[{ fontFeatureSettings: '"onum"' }, '"liga", "clig", "calt", "onum"', ['fi']],
+		[{ fontFeatureSettings: '"liga" 0' }, '"calt", "liga" 0', []],
+		[{ fontVariantLigatures: 'no-common-ligatures' }, '"calt"', []],
+		[{ fontVariantLigatures: 'no-contextual' }, '"liga", "clig"', ['fi']],
+		[{ fontVariantLigatures: 'none' }, '', []],
+		[{ letterSpacing: '1px' }, '', []],
+	])('动字距时要写明的合字特性，页面写着 %o', (style, features, ligatures) => {
+		expect(read('first', [['p', style]])).toMatchObject({
+			features: [features],
+			fragments: [{ ligatures }],
+		});
 	});
 	it('页面自带的字距、词距与不换行带进片段', () => {
 		const list = fragments('甲<span>乙</span><span>丙</span>', [
@@ -300,6 +314,26 @@ describe('写回与还原', () => {
 			engine.reset([element]);
 			expect(element.innerHTML).toBe(html);
 		}
+	});
+	it('动了字距的行写明合字特性，连字照样合着，不必重写', () => {
+		const english =
+			'The office officer filed the first affidavit and the final figures of the official brief before the offices closed for the evening.';
+		// 字号取大，少算一份字距就看得出来。
+		const { engine, styles } = setup({}, { size: 40, ligatures: ['ffi', 'fi'] }),
+			element = paragraph(english, 520);
+		const settings = (style: Record<string, string> = {}) => {
+			styles.set(element, style);
+			engine.typeset([element]);
+			expect(engine.inspect(element)).toMatchObject({ status: 'set', rounds: 0 });
+			const spaced = [...element.querySelectorAll<HTMLElement>('.pz-run')].filter(
+				(run) => run.style.letterSpacing,
+			);
+			expect(spaced.length).toBeGreaterThan(2);
+			return new Set(spaced.map((run) => run.style.fontFeatureSettings));
+		};
+		expect(settings()).toEqual(new Set(['"liga", "clig", "calt"']));
+		// 页面后来关掉了连字。
+		expect(settings({ fontVariantLigatures: 'none' })).toEqual(new Set(['']));
 	});
 	it('断词补的连字符不进入原文', () => {
 		const { engine } = setup({ hyphenate: (word) => (word === 'typography' ? [2, 5, 7] : []) });
@@ -1157,6 +1191,13 @@ describe('跟踪', () => {
 });
 
 describe('浏览器量宽', () => {
+	const key = {
+		font: '16px serif',
+		lang: 'ja',
+		kerning: 'auto',
+		caps: 'normal',
+		transform: 'none',
+	};
 	it('量墨迹占字宽的哪一段', () => {
 		const ink: Record<string, [left: number, right: number]> = {
 			'。': [1, 6],
@@ -1169,13 +1210,6 @@ describe('浏览器量宽', () => {
 			return { width: 16, actualBoundingBoxLeft: -left, actualBoundingBoxRight: right };
 		};
 		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ measureText } as never);
-		const key = {
-			font: '16px serif',
-			lang: 'ja',
-			kerning: 'auto',
-			caps: 'normal',
-			transform: 'none',
-		};
 		const layout = browserLayout();
 		expect(layout.ink(key)).toMatchObject({
 			'。': [1 / 16, 6 / 16],
@@ -1214,13 +1248,6 @@ describe('浏览器量宽', () => {
 			},
 		};
 		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
-		const key = {
-			font: '16px serif',
-			lang: 'zh-CN',
-			kerning: 'auto',
-			caps: 'normal',
-			transform: 'none',
-		};
 		const measured = browserLayout().ink(key);
 		expect(Object.keys(measured).sort()).toEqual(['「', '，', '？'].sort());
 		for (const [char, [start, end]] of Object.entries(ink)) {
@@ -1248,19 +1275,42 @@ describe('浏览器量宽', () => {
 			const full = this.style.fontVariantEastAsian === 'full-width' && this.textContent !== '’';
 			return new DOMRect(0, 0, length * (full ? 16 : 5), 20);
 		});
-		const layout = browserLayout();
-		const key = {
-			font: '16px serif',
-			lang: 'en',
-			kerning: 'auto',
-			caps: 'normal',
-			transform: 'uppercase',
-		};
-		expect(layout.fullWidth(key)).toBe('—“”‘');
-		expect(layout.font(key).measure('river', 16)).toBe(25);
+		const layout = browserLayout(),
+			upper = { ...key, lang: 'en', transform: 'uppercase' };
+		expect(layout.fullWidth(upper)).toBe('—“”‘');
+		expect(layout.font(upper).measure('river', 16)).toBe(25);
 		expect(measured).toContain('RIVER');
-		expect(layout.font(key).measure('15', 16)).toBe(10);
+		expect(layout.font(upper).measure('15', 16)).toBe(10);
 		expect(measured.at(-2)).toBe('n\u200d15');
-		expect(layout.font(key)).toBe(layout.font({ ...key }));
+		expect(layout.font(upper)).toBe(layout.font({ ...upper }));
+	});
+	it.each([
+		['给了字距就不再合字', true],
+		['给了字距照样合字', false],
+	])('认出字体里的连字：画布%s', (_, apart) => {
+		// 合成的 fi 比两个字母窄 0.5。
+		class Canvas {
+			letterSpacing = '0px';
+			measureText(text: string) {
+				const spacing = Number.parseFloat(this.letterSpacing),
+					joins = text.includes('fi') && !(apart && spacing) ? 1 : 0;
+				return { width: text.length * 7.3 - joins * 0.5 + (text.length - joins) * spacing };
+			}
+		}
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+			() => new Canvas() as never,
+		);
+		expect(browserLayout().traits(key)).toEqual({ ligatures: ['ffi', 'fi'], rigid: false });
+	});
+	it('字母的宽度全是整像素时，当作不能落在小数位置上', () => {
+		let step = 1;
+		const context = { measureText: (text: string) => ({ width: text.length * 7 * step }) };
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+		const layout = browserLayout();
+		expect(layout.traits(key)).toEqual({ ligatures: [], rigid: true });
+		step = 1.05;
+		expect(layout.traits(key).rigid).toBe(true);
+		layout.forget();
+		expect(layout.traits(key).rigid).toBe(false);
 	});
 });

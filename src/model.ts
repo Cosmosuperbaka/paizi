@@ -24,6 +24,10 @@ export interface TextFragment {
 	 * `：？` 是这样；行缘上的按墨迹和汉字对齐。没给的当作贴在一侧，也不外凸。
 	 */
 	ink?: Readonly<Record<string, readonly [start: number, end: number]>>;
+	/** 会合成一个字形的几个字母，长的在前，例如 `ffi`、`fi`。字距只加在字形之间。 */
+	ligatures?: readonly string[];
+	/** 字形只能落在整像素上。零点几像素的字距到了屏幕上时有时无，这样的字不动字距。 */
+	rigid?: boolean;
 	/** 行内代码：不挤标点、不加中西间距、不断词。 */
 	code?: boolean;
 }
@@ -60,7 +64,10 @@ export interface Tone {
 	river: number;
 	/** 末行过短。中文只看有没有短过首行缩进，西文看占版心的比例。 */
 	shortLast: number;
-	/** 字母之间最多加宽多少 em，词距放宽到 1.25 倍后开始分担。 */
+	/**
+	 * 字母之间最多加宽或收紧多少 em。它和词距按同一个比例动：词距收到 wordMin、或放宽同样多时
+	 * 用满。每个字母只动一点点，一行几十个加起来，词距就省下一半的伸缩。
+	 */
 	tracking: number;
 	/**
 	 * 不拉满、在右侧留白的代价：固定一份，加上空余占行宽的比例乘系数，比拉满便宜时才用。空余不到
@@ -195,14 +202,14 @@ export const defaults: Readonly<Parameters> = {
 		hollow: 900,
 	},
 	latin: {
-		hyphen: 0.08,
-		contrast: 0.5,
+		hyphen: 0.3,
+		contrast: 1,
 		streak: 0,
 		repeatStart: 0.1,
 		repeatEnd: 0.05,
 		river: 0.075,
 		shortLast: 0.5,
-		tracking: 0.007,
+		tracking: 0.01,
 		shortfall: [2, 30],
 		hollow: 500,
 	},
@@ -253,7 +260,7 @@ export interface Line extends Span {
 	outdent: number;
 	/** 相对放宽，负值表示缩紧。 */
 	looseness: number;
-	/** 西文字母之间加宽了多少 em。 */
+	/** 西文字母之间加宽了多少 em，收紧为负。 */
 	tracking: number;
 	/** 各类空白收掉的宽度：西文词距、夹注与中西间距、句内点号、句末点号。 */
 	compression: [number, number, number, number];

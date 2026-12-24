@@ -39,6 +39,8 @@ export interface Written extends Pick<Probe, 'element' | 'after'> {
 }
 
 type Inks = NonNullable<TextFragment['ink']>;
+/** 西文动字距以前要知道的：有哪些连字，字形能不能落在小数位置上。 */
+export type Traits = Required<Pick<TextFragment, 'ligatures' | 'rigid'>>;
 
 /** 页面几何的唯一入口，测试里可以整个替换。 */
 export interface Layout {
@@ -51,6 +53,7 @@ export interface Layout {
 	fullWidth(key: FontKey): string;
 	/** 标点的墨迹占字宽的哪一段。 */
 	ink(key: FontKey): Inks;
+	traits(key: FontKey): Traits;
 	/** 各段文字在页面里的实际宽度。同一节点里的几段要按先后排列，不能重叠。 */
 	textWidths(spans: readonly TextSpan[]): number[];
 	/** 浏览器自己排的第一行占到哪里，wrapped 表示后面还有别的行。 */
@@ -74,6 +77,8 @@ const strong = /[\p{L}--\p{Script=Common}]/v;
 const leads = ['', 'n\u200d', '中\u200d'];
 const samples = ['—', '0123456789'];
 const convertible = '—“”‘’';
+/** 字体里常见的连字，长的在前。 */
+const ligatures = 'ffi ffl fft ffj ff fi fl ft fj fb fh fk tt ti Th'.split(' ');
 /** 字面通常只在半边、可以收掉另半边空白的标点。 */
 const sided = OPENING + CLOSING + PAUSE + STOP;
 
@@ -145,6 +150,7 @@ export function browserLayout(): Layout {
 	const fonts = new Map<string, FontSource>();
 	const shapes = new Map<string, { lead: string; fullWidth: string }>();
 	const inks = new Map<string, Inks>();
+	const known = new Map<string, Traits>();
 	let current: FontKey | undefined;
 	function metrics(key: FontKey, text: string) {
 		// 改字体条件比量宽本身慢得多，和上次相同就不动。
@@ -175,6 +181,28 @@ export function browserLayout(): Layout {
 			);
 			inks.set(id, result);
 		}
+		return result;
+	}
+	function traits(key: FontKey) {
+		const id = Object.values(key).join(' / ');
+		let result = known.get(id);
+		if (result) return result;
+		result = { rigid: false, ligatures: [] };
+		known.set(id, result);
+		// 另用一块画布：WebKit 的画布碰过字距以后，量宽一直很慢。
+		const context = document.createElement('canvas').getContext('2d');
+		if (!context) return result;
+		choose(context, key);
+		const measure = (text: string) => context.measureText(text).width,
+			plain = ligatures.map(measure);
+		result.rigid = [...'aeimnorstw'].every((letter) => Number.isInteger(measure(letter)));
+		context.letterSpacing = '1px';
+		// 给了字距以后，有的浏览器不再合字，宽度跟着变；有的照样合，字距少算一处。
+		// 两种都和「每个字母各加一份」对不上。
+		result.ligatures = ligatures.filter((text, i) => {
+			const extra = measure(text) - (plain[i] ?? 0);
+			return extra && Math.abs(extra - text.length) > 0.01;
+		});
 		return result;
 	}
 	const padded = (key: FontKey, lead: string, text: string) =>
@@ -251,6 +279,7 @@ export function browserLayout(): Layout {
 		font,
 		fullWidth: (key) => shape(key).fullWidth,
 		ink,
+		traits,
 		textWidths(spans) {
 			// WebKit 只对完整的文字节点给出带小数的外框，节点里的一段会取整到整像素。
 			// 所以先逐段拆开，一起量完再接回去。
@@ -349,6 +378,7 @@ export function browserLayout(): Layout {
 		forget() {
 			shapes.clear();
 			inks.clear();
+			known.clear();
 		},
 	};
 }

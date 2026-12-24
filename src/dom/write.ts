@@ -6,11 +6,14 @@ const px = (value: number) => `${Number(value.toFixed(4))}px`;
 /** 量版面时临时插进段落的元素。 */
 const probes = '.pz-pin,.pz-rows';
 
-function space({ style }: HTMLElement, run: Run, plan: Plan) {
+function space({ style }: HTMLElement, run: Run, plan: Plan, features = '') {
 	const piece = plan.fragments[run.start.fragment];
 	const own = piece?.kind === 'text' ? piece : undefined;
 	// 行内样式会盖掉继承来的字距与词距，页面自己的那份要加回去。
-	if (run.letter) style.letterSpacing = px(run.letter + (own?.tracking ?? 0));
+	if (run.letter) {
+		style.letterSpacing = px(run.letter + (own?.tracking ?? 0));
+		style.fontFeatureSettings = features;
+	}
 	if (run.word) style.wordSpacing = px(run.word + (own?.spacing ?? 0));
 	if (run.before) style.marginInlineStart = px(run.before);
 }
@@ -70,7 +73,11 @@ function join({ node, twin, pieces }: Cut, rewritten: boolean, editable: boolean
 /**
  * 把规划写进段落：每串间距包一个 span，每个行尾插一个空的换行标记。只拆分文字节点、插入元素。
  */
-export function write(element: HTMLElement, plan: Plan, { nodes, boxes, fragments }: Source) {
+export function write(
+	element: HTMLElement,
+	plan: Plan,
+	{ nodes, features, boxes, fragments }: Source,
+) {
 	const undress = [dress(element, 'pz-set'), ...boxes.map((box) => dress(box, 'pz-atom'))];
 	const document = element.ownerDocument;
 	const breaks: { line: number; marker: HTMLElement }[] = [];
@@ -125,7 +132,7 @@ export function write(element: HTMLElement, plan: Plan, { nodes, boxes, fragment
 			if (!(nodes[fragment] instanceof Text)) continue;
 			if (run.end.offset < head(fragment).length) cut(fragment, run.end.offset);
 			const span = wrap(cut(fragment, offset), run.fullWidth ? 'pz-run pz-full' : 'pz-run');
-			space(span, run, plan);
+			space(span, run, plan, line.tracking ? features[fragment] : '');
 		}
 	}
 	/** 写好以后别人又动过这一段。 */

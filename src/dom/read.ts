@@ -1,10 +1,12 @@
-import type { Fragment, Mode } from '../model.ts';
-import type { FontKey, Layout } from './layout.ts';
+import type { Fragment, Mode, TextFragment } from '../model.ts';
+import type { FontKey, Layout, Traits } from './layout.ts';
 
 export interface Source {
 	fragments: Fragment[];
 	/** 与片段一一对应的节点。 */
 	nodes: ChildNode[];
+	/** 与片段一一对应：动了西文字距以后，要写明哪些字体特性才留得住连字。 */
+	features: string[];
 	/** 段首的浮动，例如首字下沉、靠边的图片。 */
 	floats: HTMLElement[];
 	/** 自成一块、里面可以自己折行的元素：行内块、浮动、绝对定位的浮层。 */
@@ -138,6 +140,24 @@ function generatedWidth(style: CSSStyleDeclaration, layout: Layout, lang: string
 	);
 }
 
+const common = '"liga"';
+/**
+ * 浏览器遇到字距就不再合字。一段里有的行动了字距、有的没有，fi 就会时合时分，所以把默认开着的
+ * 合字特性写明。页面自己给了字距、关了连字的，听页面的。
+ */
+function joining(style: CSSStyleDeclaration) {
+	const { fontVariantLigatures: variant = 'normal', fontFeatureSettings: own = 'normal' } = style;
+	if (pixels(style.letterSpacing) || variant === 'none') return '';
+	return [
+		!variant.includes('no-common') && !/"liga" (?:0|off)/u.test(own) && `${common}, "clig"`,
+		!variant.includes('no-contextual') && '"calt"',
+		// 同一项写了两次，后面的作数。
+		own !== 'normal' && own,
+	]
+		.filter(Boolean)
+		.join(', ');
+}
+
 function language(element: Element): string {
 	const ancestor = element.closest('[lang]');
 	if (ancestor) return ancestor.getAttribute('lang') ?? '';
@@ -158,12 +178,13 @@ export function readSource(
 	if (!/^(?:block|list-item|flow-root|table-cell|table-caption|inline-block)$/u.test(style.display))
 		return 'display';
 	if (style.direction !== 'ltr' || style.writingMode !== 'horizontal-tb') return 'direction';
-	const source: Source = { fragments: [], nodes: [], floats: [], boxes: [] };
+	const source: Source = { fragments: [], nodes: [], features: [], floats: [], boxes: [] };
 	let text = '',
 		nowrap = 0;
-	function add(node: ChildNode, piece: Fragment) {
+	function add(node: ChildNode, piece: Fragment, features = '') {
 		source.nodes.push(node);
 		source.fragments.push(piece);
+		source.features.push(features);
 	}
 	function visit(
 		parent: Element,
@@ -177,12 +198,19 @@ export function readSource(
 		const font = layout.font(key),
 			size = pixels(computed.fontSize),
 			tracking = pixels(computed.letterSpacing),
-			spacing = pixels(computed.wordSpacing);
+			spacing = pixels(computed.wordSpacing),
+			features = joining(computed);
+		let known: Traits | undefined;
+		/** 只有西文段落用得着，问到了才量。逐个字母都要问，量过就记在手边。 */
+		function traits() {
+			known ??= layout.traits(key);
+			return known;
+		}
 		for (const node of parent.childNodes) {
 			if (node instanceof Text) {
 				if (!node.length) continue;
 				text += node.data;
-				add(node, {
+				const piece: TextFragment = {
 					kind: 'text',
 					text: node.data,
 					size,
@@ -198,7 +226,14 @@ export function readSource(
 					get ink() {
 						return layout.ink(key);
 					},
-				});
+					get ligatures() {
+						return features.startsWith(common) ? traits().ligatures : [];
+					},
+					get rigid() {
+						return traits().rigid;
+					},
+				};
+				add(node, piece, features);
 				continue;
 			}
 			if (!(node instanceof Element)) continue;
@@ -286,9 +321,10 @@ export function same(a: Source | undefined, b: Source) {
 	return a.fragments.every((piece, i) => {
 		const other = b.fragments[i] as Fragment;
 		const keys = new Set([...Object.keys(piece), ...Object.keys(other)]) as Set<keyof Fragment>;
-		// 这两项由字体决定，不为了比较去量它。
-		for (const key of ['fullWidth', 'ink']) keys.delete(key as keyof Fragment);
-		return [...keys].every((key) => piece[key] === other[key]);
+		// 这几项由字体和特性决定，不为了比较去量它。
+		for (const key of ['fullWidth', 'ink', 'ligatures', 'rigid'])
+			keys.delete(key as keyof Fragment);
+		return a.features[i] === b.features[i] && [...keys].every((key) => piece[key] === other[key]);
 	});
 }
 

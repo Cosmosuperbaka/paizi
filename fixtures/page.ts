@@ -1,5 +1,6 @@
 import type { Layout } from '../src/dom/layout.ts';
-import { type Random, width } from './paragraph.ts';
+import type { FontSource } from '../src/model.ts';
+import { joined, type Random, width } from './paragraph.ts';
 
 type Styles = Partial<Record<keyof CSSStyleDeclaration, string>>;
 const px = (value: string | undefined) => Number.parseFloat(value ?? '') || 0;
@@ -32,11 +33,20 @@ export function page(
 		drift?: (text: string) => number;
 		/** 样式表没有加载，加上类名也不管用。 */
 		unstyled?: boolean;
+		/** 字体里合成一个字形的字母。动了字距的，写明合字特性才还合着。 */
+		ligatures?: readonly string[];
 	} = {},
 ) {
 	const floats: Float[] = [];
 	const styles = new Map<Element, Styles>();
-	const size = options.size ?? 10;
+	const size = options.size ?? 10,
+		ligatures = options.ligatures ?? [];
+	/** 一串字母有几份字距。 */
+	const glyphs = (piece: string, joins: readonly string[]) => {
+		let count = 0;
+		for (let i = 0; i < piece.length; i += joined(piece, i, joins)) count++;
+		return count;
+	};
 	/** 页面里实际的字宽，可以故意和量宽接口给的不一样。 */
 	const advance = (text: string, fontSize: number) =>
 		width(text, fontSize) + (options.drift?.(text) ?? 0);
@@ -119,6 +129,9 @@ export function page(
 				const { run, fontSize } = context,
 					letter = px(run?.style.letterSpacing),
 					word = px(run?.style.wordSpacing),
+					// 同一项写了几次，最后一次作数。
+					liga = letter && run?.style.fontFeatureSettings?.match(/"liga"(?: \w+)?/gu)?.at(-1),
+					joins = liga === '"liga"' ? ligatures : [],
 					full = run?.classList.contains('pz-full');
 				const words = node.data.match(/[\x21-\x7e]+|\s+|./gu) ?? [];
 				for (const piece of words) {
@@ -127,7 +140,8 @@ export function page(
 					} else if (!/[\u00ad\u200b]/u.test(piece)) {
 						flush();
 						started = true;
-						total += (full ? fontSize : advance(piece, fontSize)) + letter * [...piece].length;
+						total += full ? fontSize : advance(piece, fontSize);
+						total += letter * glyphs(piece, joins);
 					}
 				}
 				return;
@@ -244,6 +258,7 @@ export function page(
 		return new Map(lines.map(({ marker, width }, i) => [marker, (places[i]?.left ?? 0) + width]));
 	}
 
+	const fonts = new Map<string, FontSource>();
 	const layout: Layout = {
 		style: (element, name) => (name ? pseudo(element, name) : style(element)),
 		box: (element) => ({
@@ -253,9 +268,14 @@ export function page(
 			height: element.matches('p') ? px(style(element).height) : lineHeight,
 		}),
 		atomWidth: (element) => px(element.getAttribute('width') ?? ''),
-		font: ({ font }) => ({ id: font, measure: width }),
+		font({ font }) {
+			const known = fonts.get(font) ?? { id: font, measure: width };
+			fonts.set(font, known);
+			return known;
+		},
 		fullWidth: () => '“”‘’—',
 		ink: () => ({}),
+		traits: () => ({ ligatures, rigid: false }),
 		textWidths: (spans) =>
 			spans.map(({ node, start, end }) =>
 				advance(node.data.slice(start, end), px(style(node.parentElement as Element).fontSize)),
