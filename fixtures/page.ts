@@ -25,7 +25,14 @@ const lineHeight = 20;
  * 浮动；段首自己的浮动用 data-width 写宽度、data-lines 写挡几行；data-tall 写这个元素把
  * 所在的行撑到多高；data-before、data-after 是样式在元素前后生成的文字。
  */
-export function page(options: { size?: number; drift?: (text: string) => number } = {}) {
+export function page(
+	options: {
+		size?: number;
+		drift?: (text: string) => number;
+		/** 样式表没有加载，加上类名也不管用。 */
+		unstyled?: boolean;
+	} = {},
+) {
 	const floats: Float[] = [];
 	const styles = new Map<Element, Styles>();
 	const size = options.size ?? 10;
@@ -52,7 +59,10 @@ export function page(options: { size?: number; drift?: (text: string) => number 
 			fontKerning: 'auto',
 			fontVariantCaps: 'normal',
 			textTransform: 'none',
-			whiteSpace: 'normal',
+			whiteSpace:
+				element.matches('.pz-set:not([data-pz="stale"])') && !options.unstyled
+					? 'nowrap'
+					: 'normal',
 			direction: 'ltr',
 			writingMode: 'horizontal-tb',
 			textIndent: '0px',

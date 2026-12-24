@@ -4,7 +4,11 @@ const firstBatch = 24;
 
 interface Engine {
 	batch(elements: Iterable<HTMLElement>, retry: (element: HTMLElement) => void): void;
-	reset(elements: Iterable<HTMLElement>): void;
+	/** 开始与停止跟踪。几处都跟踪着同一段时，最后一处停了才还原。 */
+	hold(element: HTMLElement): void;
+	free(elements: Iterable<HTMLElement>): void;
+	/** 上次处理以后，页面改过这一段的内容。 */
+	changed(element: HTMLElement): boolean;
 	/** 先交还给浏览器折行，等着重排。 */
 	expire(element: HTMLElement): void;
 	/** 上一次排这一段时的宽高。 */
@@ -22,15 +26,20 @@ const differs = (a: number, b: number) => Math.abs(a - b) > 0.01;
 const floats = (element: Element) => getComputedStyle(element).cssFloat !== 'none';
 
 export function watch(root: Root, selector: string, engine: Engine) {
-	const { batch, reset } = engine;
+	if ((root.ownerDocument ?? root) !== document)
+		throw new TypeError('paizi：watch 只能跟踪当前窗口的文档，别的窗口要在它自己的脚本里调用。');
+	const { batch } = engine;
 	const managed = new Map<HTMLElement, { near?: boolean }>();
 	const urgent = new Set<HTMLElement>();
 	const idle = new Set<HTMLElement>();
 	/** 范围本身。它的高度变了，里面的段落离浮动的远近就可能变了。 */
 	const whole =
 		root instanceof Document ? root.body : root instanceof ShadowRoot ? root.host : root;
+	/** 这一帧里改了内容、已经当场重排过的段落。 */
+	const fresh = new Set<HTMLElement>();
 	let frame = 0,
 		timer = 0,
+		next = 0,
 		limit = 2;
 	function run(queue: Set<HTMLElement>, budget: number) {
 		const elements: HTMLElement[] = [];
@@ -141,6 +150,7 @@ export function watch(root: Root, selector: string, engine: Engine) {
 	function add(element: HTMLElement) {
 		if (managed.has(element)) return;
 		managed.set(element, {});
+		engine.hold(element);
 		intersection.observe(element);
 		resize.observe(element);
 	}
@@ -167,11 +177,37 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		}
 		if (ready.length) batch(ready, retry);
 	}
+	/**
+	 * 内容改过的段落赶在画出来之前重排。别的脚本可能见到改动又接着改，所以同一段一帧里只当场
+	 * 排一次，再改就等下一帧，两边互相触发也不会把页面卡住。
+	 */
+	function edited(elements: Iterable<HTMLElement>) {
+		const changed = [...elements].filter(engine.changed);
+		if (!changed.length) return;
+		changed.forEach(expire);
+		const first = changed.filter((element) => !fresh.has(element));
+		for (const element of first) fresh.add(element);
+		next ||= requestAnimationFrame(() => {
+			next = 0;
+			fresh.clear();
+		});
+		prompt(first);
+	}
+	function holder(node: Node | null) {
+		for (; node && node !== root; node = node.parentNode)
+			if (managed.has(node as HTMLElement)) return node as HTMLElement;
+		return managed.has(root as HTMLElement) ? (root as HTMLElement) : undefined;
+	}
 	const mutations = new MutationObserver((records) => {
 		const before = new Set(managed.keys());
-		const floated: Element[] = [];
-		let removed = false;
+		const floated: Element[] = [],
+			inside = new Set<HTMLElement>();
+		let removed = false,
+			last: Node | undefined;
 		for (const record of records) {
+			const element = record.target === last ? undefined : holder(record.target);
+			last = record.target;
+			if (element) inside.add(element);
 			for (const node of record.removedNodes) {
 				if (node instanceof HTMLElement && !node.matches(own)) removed = true;
 			}
@@ -187,10 +223,11 @@ export function watch(root: Root, selector: string, engine: Engine) {
 				if (root.contains(element)) continue;
 				intersection.unobserve(element);
 				resize.unobserve(element);
-				for (const set of [urgent, idle, managed]) set.delete(element);
-				reset([element]);
+				for (const set of [urgent, idle, managed, inside]) set.delete(element);
+				engine.free([element]);
 			}
 		}
+		edited(inside);
 		prompt([...managed.keys()].filter((element) => !before.has(element)));
 		if (removed) follow();
 		floated.forEach(follow);
@@ -198,7 +235,7 @@ export function watch(root: Root, selector: string, engine: Engine) {
 	});
 	root.querySelectorAll<HTMLElement>(selector).forEach(add);
 	prompt([...managed.keys()]);
-	mutations.observe(root, { subtree: true, childList: true });
+	mutations.observe(root, { subtree: true, childList: true, characterData: true });
 	resize.observe(whole);
 	for (const type of ['load', 'error']) root.addEventListener(type, loaded, true);
 	schedule();
@@ -220,9 +257,10 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		resize.disconnect();
 		intersection.disconnect();
 		cancelAnimationFrame(frame);
+		cancelAnimationFrame(next);
 		if (window.cancelIdleCallback) window.cancelIdleCallback(timer);
 		else clearTimeout(timer);
-		reset(managed.keys());
+		engine.free(managed.keys());
 		managed.clear();
 	};
 }

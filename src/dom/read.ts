@@ -27,7 +27,11 @@ export type SkipReason =
 	/** 没有宽度，或者窄得放不下首行缩进。 */
 	| 'narrow'
 	/** 写回后怎么都对不齐，多半是旁边有引擎不知道的东西，已经还原。 */
-	| 'mismatch';
+	| 'mismatch'
+	/** 样式表没有加载。影子树里要另外放一份。 */
+	| 'stylesheet'
+	/** 已经由另一个排版器接管。 */
+	| 'taken';
 
 export const pixels = (value: string) => Number.parseFloat(value) || 0;
 export const startEdge = (style: CSSStyleDeclaration) =>

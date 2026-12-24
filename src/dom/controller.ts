@@ -29,7 +29,7 @@ import {
 } from './read.ts';
 import { dress } from './split.ts';
 import { type Root, watch } from './watch.ts';
-import { write } from './write.ts';
+import { type Owned, owner, scrub, write } from './write.ts';
 
 export interface TypesetterOptions {
 	/** 段落没有用 data-typeset 指定时的排法，默认两端对齐。可以按元素分别决定。 */
@@ -75,6 +75,8 @@ interface State {
 	align?: Align;
 	mode?: Mode;
 	prepared?: PreparedParagraph;
+	/** 没有接管的段落当时的文字，内容变过才值得再试。 */
+	text?: string;
 	/** 准备时的字体批次，字体变过以后要重新准备。 */
 	epoch?: number;
 	plan?: Plan;
@@ -103,16 +105,17 @@ const visible = 0.2;
 /** 差出半个字就不是量宽的误差，是旁边有引擎不知道的东西。宁可还原，也不让文字冒出版心。 */
 const broken = 0.5;
 
-function selected(element: HTMLElement) {
+/**
+ * 读者选着这一段的字，或者正在里面打字。动了节点，选区和光标就乱了。内容被页面改过的例外：
+ * 旧的文字还留在里面，不能等。
+ */
+function occupied(element: HTMLElement, touched: boolean) {
 	const root = element.getRootNode() as ShadowRoot & { getSelection?(): Selection | null };
 	const selection = root.getSelection?.() ?? element.ownerDocument.getSelection();
-	return (
-		!!selection &&
-		!selection.isCollapsed &&
-		(element.contains(selection.anchorNode) ||
-			element.contains(selection.focusNode) ||
-			selection.containsNode(element, true))
-	);
+	if (!selection?.rangeCount) return false;
+	const inside = element.contains(selection.anchorNode) || element.contains(selection.focusNode);
+	if (inside && element.isContentEditable) return true;
+	return !touched && !selection.isCollapsed && (inside || selection.containsNode(element, true));
 }
 
 const byPosition = (a: { element: Element }, b: { element: Element }) =>
@@ -124,12 +127,15 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 	let verified = new Set<string>();
 	let epoch = 0;
 	const states = new WeakMap<HTMLElement, State>();
+	/** 每一段被几处 watch 跟踪着。 */
+	const tracked = new WeakMap<HTMLElement, number>();
+	const self = {};
 	const waiting = new Map<HTMLElement, ((element: HTMLElement) => void) | undefined>();
 
 	function release() {
 		const manual: HTMLElement[] = [];
 		for (const [element, retry] of waiting) {
-			if (selected(element)) continue;
+			if (occupied(element, touched(element))) continue;
 			cancel(element);
 			if (retry) retry(element);
 			else manual.push(element);
@@ -140,14 +146,18 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		if (waiting.delete(element) && !waiting.size)
 			document.removeEventListener('selectionchange', release);
 	}
-	function restore(state: State | undefined) {
-		state?.written?.undo();
-		if (state) delete state.written;
+	const touched = (element: HTMLElement) => !!states.get(element)?.written?.touched();
+	function restore(element: Owned) {
+		const state = states.get(element);
+		if (!state?.written) return;
+		state.written.undo();
+		delete state.written;
+		delete element[owner];
 	}
 	function reset(elements: Iterable<HTMLElement>) {
 		for (const element of elements) {
 			cancel(element);
-			restore(states.get(element));
+			restore(element);
 			states.delete(element);
 		}
 	}
@@ -187,7 +197,9 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		delete state.corrections;
 	}
 	function put({ element, state }: Item) {
-		if (state.plan && state.source) state.written = write(element, state.plan, state.source);
+		if (!state.plan || !state.source) return;
+		state.written = write(element, state.plan, state.source);
+		(element as Owned)[owner] = self;
 	}
 
 	/** 内容盒左缘与显示比例。祖先正在做缩放动画时，量到的距离要按比例折回。 */
@@ -262,6 +274,14 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		);
 	}
 
+	/** 样式表没有生效时，加上类名也照样折行。 */
+	function misfit(element: HTMLElement): SkipReason {
+		const undress = dress(element, 'pz-set'),
+			{ whiteSpace } = layout.style(element);
+		undress();
+		return whiteSpace === 'nowrap' ? 'mismatch' : 'stylesheet';
+	}
+
 	/** 写好以后量右缘，有出入就校正字宽、逐行补偿或者换个地方断，最多重写五次。 */
 	function settle(items: readonly Item[]) {
 		let wrong = items;
@@ -271,8 +291,8 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 				item.state.error = worst(values);
 				return item.state.error > visible ? [{ ...item, values }] : [];
 			});
-			for (const { state } of failing) {
-				restore(state);
+			for (const { element, state } of failing) {
+				restore(element);
 				state.rounds++;
 			}
 			// 先认为是字宽不准：改对缓存，断行也重新算。仍有出入时只补偿这几行。
@@ -281,7 +301,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 				if (learned?.has(state)) {
 					prepare(state);
 					plan(state);
-				} else if (hopeless(element, state)) state.reason = 'mismatch';
+				} else if (hopeless(element, state)) state.reason = misfit(element);
 				else {
 					const before = state.plan;
 					state.corrections = values.map((value, line) => (state.corrections?.[line] ?? 0) + value);
@@ -295,15 +315,15 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		for (const { element, state } of wrong) state.error = worst(errors(element, state));
 		for (const { element, state } of wrong) {
 			if (!hopeless(element, state)) continue;
-			restore(state);
-			state.reason = 'mismatch';
+			restore(element);
+			state.reason = misfit(element);
 		}
 	}
 
 	/** 照量到的两头重新规划并写回；旁边窄得放不下字就放弃。 */
 	function arrange(item: Item, sides?: readonly Side[]) {
-		const { state, indent } = item;
-		restore(state);
+		const { element, state, indent } = item;
+		restore(element);
 		delete state.corrections;
 		const size = frame(indent, state.width, sides);
 		if (!size) {
@@ -410,8 +430,8 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 				actual = heights(next);
 			rest = next.map((item, i) => ({ ...item, heights: actual[i] ?? [] }));
 		}
-		for (const { state } of rest) {
-			restore(state);
+		for (const { element, state } of rest) {
+			restore(element);
 			state.reason = 'float';
 		}
 	}
@@ -433,7 +453,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 	function batch(elements: Iterable<HTMLElement>, retry?: (element: HTMLElement) => void) {
 		const ready: HTMLElement[] = [];
 		for (const element of new Set(elements)) {
-			if (selected(element)) {
+			if (occupied(element, touched(element))) {
 				if (!waiting.size) document.addEventListener('selectionchange', release);
 				waiting.set(element, retry);
 				continue;
@@ -442,6 +462,13 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 			const state = states.get(element);
 			if (retry && state && !state.stale && state.width === contentWidth(layout.style(element)))
 				continue;
+			const { [owner]: other } = element as Owned;
+			if (other && other !== self) {
+				const text = element.textContent;
+				states.set(element, { width: 0, rounds: 0, reason: 'taken', text });
+				continue;
+			}
+			if (!states.get(element)?.written) scrub(element);
 			ready.push(element);
 		}
 		// 过期的段落由浏览器折行，和没动过一样，趁这时候量；量完再一起撤掉、读、写。一批段落
@@ -464,7 +491,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 				prefixed = aside && generates(layout.style(element, '::before'));
 			return { ...draft, prefixed, previous, aside, alone: isolated(style) };
 		});
-		for (const { previous } of drafts) restore(previous);
+		for (const { element } of drafts) restore(element);
 		const reader: Layout = {
 			...layout,
 			atomWidth: (element) => known.get(element) ?? layout.atomWidth(element),
@@ -523,6 +550,10 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 			around([item]);
 			next = true;
 		}
+		for (const { element } of drafts) {
+			const state = states.get(element);
+			if (state?.reason) state.text = element.textContent;
+		}
 		for (const { state, style } of pending) {
 			if (state.reason) continue;
 			const height = contentHeight(style);
@@ -550,7 +581,19 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		watch: (root, selector) =>
 			watch(root, selector, {
 				batch,
-				reset,
+				hold: (element) => tracked.set(element, (tracked.get(element) ?? 0) + 1),
+				free(elements) {
+					for (const element of elements) {
+						const left = (tracked.get(element) ?? 1) - 1;
+						tracked.set(element, left);
+						if (!left) reset([element]);
+					}
+				},
+				changed(element) {
+					const state = states.get(element);
+					if (!state) return false;
+					return state.written ? touched(element) : state.text !== element.textContent;
+				},
 				size: (element) => states.get(element),
 				expire(element) {
 					const state = states.get(element);

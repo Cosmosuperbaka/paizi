@@ -562,11 +562,264 @@ function observers() {
 	};
 }
 const mutated = () => new Promise((resolve) => setTimeout(resolve));
+const place = (element: Element, top = 100) =>
+	vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 105, 60));
+
+describe('页面自己改动内容', () => {
+	const other = '远处的货船鸣了一声笛，江面上起了一层薄雾，对岸的山看不清了。';
+	/** 两个相邻的文字节点，框架各握着一个。 */
+	function mixed(first = story, second = other) {
+		const element = paragraph('');
+		const [a, b] = [document.createTextNode(first), document.createTextNode(second)];
+		element.append(a, b);
+		return { element, a, b };
+	}
+	const clean = (element: Element) =>
+		!element.querySelector('.pz-run,.pz-break') && !element.classList.contains('pz-set');
+
+	it('没人动过就逐字节还原，文字节点还是原来那几个', () => {
+		const { engine } = setup(),
+			{ element, a, b } = mixed();
+		engine.typeset([element]);
+		expect(element.querySelector('.pz-run')).toBeTruthy();
+		expect(a.parentNode).toBe(element);
+		expect(b.parentNode).toBe(element);
+		engine.reset([element]);
+		expect([...element.childNodes]).toEqual([a, b]);
+		expect([a.data, b.data]).toEqual([story, other]);
+	});
+	it.each(['新的一句话，很短。', other.repeat(3), ''])('框架改写一个文字节点：%s', (value) => {
+		const { engine } = setup(),
+			{ element, a, b } = mixed();
+		engine.typeset([element]);
+		b.data = value;
+		engine.typeset([element]);
+		expect(engine.inspect(element)?.status).toBe('set');
+		expect(element.textContent).toBe(story + value);
+		a.data = value;
+		engine.reset([element]);
+		expect([...element.childNodes]).toEqual([a, b]);
+		expect(element.textContent).toBe(value + value);
+	});
+	it('框架删掉文字节点、在它前面插入别的，都不抛错，重排以后不留旧字', () => {
+		const { engine } = setup(),
+			{ element, a, b } = mixed();
+		engine.typeset([element]);
+		const added = document.createElement('b');
+		added.textContent = '新来的';
+		element.insertBefore(added, b);
+		element.removeChild(a);
+		engine.typeset([element]);
+		expect(element.textContent).toBe(`新来的${other}`);
+		engine.reset([element]);
+		expect([...element.childNodes]).toEqual([added, b]);
+	});
+	it('框架把文字节点挪到别处，整段文字跟着走', () => {
+		const { engine } = setup(),
+			{ element, a, b } = mixed();
+		engine.typeset([element]);
+		element.insertBefore(b, a);
+		engine.reset([element]);
+		expect([...element.childNodes]).toEqual([b, a]);
+		expect(element.textContent).toBe(other + story);
+	});
+	it('整段换成新的内容', () => {
+		const { engine } = setup(),
+			element = paragraph();
+		engine.typeset([element]);
+		element.textContent = other;
+		engine.typeset([element]);
+		expect(element.textContent).toBe(other);
+		engine.reset([element]);
+		expect(element.innerHTML).toBe(other);
+	});
+	it('脚本合并过文字节点，文字一个不少', () => {
+		const { engine } = setup(),
+			{ element } = mixed();
+		engine.typeset([element]);
+		// 照规范的 normalize()：先去掉空节点，再把相邻的并进前一个。
+		const all = document.createTreeWalker(element, NodeFilter.SHOW_TEXT),
+			texts: Text[] = [];
+		while (all.nextNode()) texts.push(all.currentNode as Text);
+		for (const text of texts) if (!text.length) text.remove();
+		for (const text of texts) {
+			const before = text.previousSibling;
+			if (!(before instanceof Text)) continue;
+			before.appendData(text.data);
+			text.remove();
+		}
+		engine.reset([element]);
+		expect(element.textContent).toBe(story + other);
+		expect(clean(element)).toBe(true);
+	});
+	it('翻译插件换掉的、别的脚本就地改过的都留着', () => {
+		const { engine } = setup(),
+			{ element } = mixed();
+		engine.typeset([element]);
+		const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT),
+			pieces: Text[] = [];
+		while (walker.nextNode())
+			if ((walker.currentNode as Text).data) pieces.push(walker.currentNode as Text);
+		expect(pieces.length).toBeGreaterThan(5);
+		const wanted = pieces.map((piece, i) => {
+			if (i % 3 === 0) return piece.data;
+			if (i % 3 === 1) {
+				piece.data = `〔${piece.data}〕`;
+				return piece.data;
+			}
+			const font = document.createElement('font');
+			font.textContent = `译文${i}`;
+			piece.replaceWith(font);
+			return font.textContent;
+		});
+		engine.reset([element]);
+		expect(element.textContent).toBe(wanted.join(''));
+		expect(clean(element)).toBe(true);
+	});
+	it('正在编辑的段落等光标离开再排，打的字都在', () => {
+		const { engine } = setup(),
+			{ element } = mixed();
+		engine.typeset([element]);
+		Object.defineProperty(element, 'isContentEditable', { value: true });
+		const piece = element.querySelector('.pz-run')?.firstChild as Text;
+		document.getSelection()?.collapse(piece, 1);
+		piece.insertData(1, '新');
+		const text = element.textContent;
+		engine.typeset([element]);
+		expect(engine.inspect(element)?.status).toBe('waiting');
+		expect(piece.isConnected).toBe(true);
+		select();
+		expect(engine.inspect(element)?.status).toBe('set');
+		expect(element.textContent).toBe(text);
+		// 删到只剩后半截，原节点也一起没了。
+		element.firstChild?.remove();
+		element.querySelector('.pz-run')?.remove();
+		const rest = element.textContent;
+		engine.reset([element]);
+		expect(element.textContent).toBe(rest);
+	});
+	it('克隆的、存成 HTML 的先清干净再排，和原来那段一样', () => {
+		const { engine } = setup(),
+			element = paragraph(`甲<em>${story}</em>乙`),
+			before = element.outerHTML;
+		engine.typeset([element]);
+		const copy = element.cloneNode(true) as HTMLElement;
+		const holder = document.createElement('div');
+		holder.innerHTML = element.outerHTML;
+		const saved = holder.firstElementChild as HTMLElement;
+		document.body.append(copy, holder);
+		engine.typeset([copy, saved]);
+		for (const item of [copy, saved]) {
+			expect(lines(item)).toEqual(lines(element));
+			engine.reset([item]);
+			expect(item.outerHTML).toBe(before);
+			expect(item.querySelector('em')?.childNodes).toHaveLength(1);
+		}
+	});
+	it('外层元素也在选择范围里时，不去动里面已经排好的段落', () => {
+		const { engine } = setup(),
+			item = document.createElement('li'),
+			element = paragraph();
+		item.dataset.width = '105';
+		document.body.append(item);
+		item.append(element);
+		engine.typeset([element]);
+		const count = element.querySelectorAll('.pz-break').length;
+		engine.typeset([item]);
+		expect(engine.inspect(item)?.reason).toBe('block-child');
+		expect(element.querySelectorAll('.pz-break')).toHaveLength(count);
+	});
+	it('别的排版器接管着的段落不去动', () => {
+		const { engine } = setup(),
+			second = setup().engine,
+			element = paragraph();
+		engine.typeset([element]);
+		const html = element.innerHTML;
+		second.typeset([element]);
+		expect(second.inspect(element)?.reason).toBe('taken');
+		expect(element.innerHTML).toBe(html);
+		engine.reset([element]);
+		second.typeset([element]);
+		expect(second.inspect(element)?.status).toBe('set');
+	});
+	it('样式表没有加载时说清楚', () => {
+		const { engine, layout } = setup({}, { unstyled: true }),
+			element = paragraph();
+		const { lineEnd } = layout;
+		layout.lineEnd = (marker) => lineEnd(marker) + 30;
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toMatchObject({ status: 'skipped', reason: 'stylesheet' });
+	});
+
+	it('跟踪着的段落换了文字，当场重排', async () => {
+		const events = observers(),
+			{ engine } = setup();
+		const { element, b } = mixed('短。', ''),
+			empty = paragraph('');
+		for (const item of [element, empty]) place(item);
+		const stop = engine.watch(document, 'p');
+		expect(lines(element)).toHaveLength(1);
+		element.textContent = story;
+		await mutated();
+		expect(lines(element).length).toBeGreaterThan(3);
+		empty.append(b);
+		b.data = other;
+		await mutated();
+		expect(engine.inspect(empty)?.status).toBe('set');
+		// 同一帧里再改，等下一帧排。
+		b.data = '一';
+		await mutated();
+		expect(empty.dataset.pz).toBe('stale');
+		events.frame();
+		expect(empty.textContent).toBe('一');
+		stop();
+		expect(element.innerHTML).toBe(story);
+		expect(empty.innerHTML).toBe('一');
+	});
+	it('别的脚本见到改动就再改，也不会没完没了', async () => {
+		observers();
+		const { engine } = setup(),
+			element = paragraph();
+		place(element);
+		const stop = engine.watch(document, 'p');
+		let count = 0;
+		const rival = new MutationObserver((records) => {
+			const added = records.flatMap(({ addedNodes }) => [...addedNodes]);
+			if (!added.some((node) => node instanceof Element && node.matches('.pz-break'))) return;
+			if (count++ < 100) element.append('啊');
+		});
+		rival.observe(element, { childList: true });
+		element.append('开');
+		await mutated();
+		expect(count).toBeGreaterThan(0);
+		expect(count).toBeLessThan(3);
+		rival.disconnect();
+		stop();
+		expect(element.innerHTML).toBe(`${story}开${'啊'.repeat(count)}`);
+	});
+	it('两处跟踪的范围重叠，停掉一处，另一处照旧', () => {
+		observers();
+		const { engine } = setup(),
+			element = paragraph();
+		place(element);
+		const all = engine.watch(document, 'p'),
+			stop = engine.watch(document.body, 'body > p');
+		stop();
+		expect(engine.inspect(element)?.status).toBe('set');
+		all();
+		expect(element.innerHTML).toBe(story);
+	});
+	it('别的窗口的文档当场说清楚，不留下半截的监听', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const foreign = document.implementation.createHTMLDocument();
+		foreign.body.innerHTML = `<p>${story}</p>`;
+		expect(() => engine.watch(foreign, 'p')).toThrow('当前窗口');
+		expect(events.observed.size).toBe(0);
+	});
+});
 
 describe('跟踪', () => {
-	const place = (element: Element, top: number) =>
-		vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 105, 60));
-
 	it('首屏附近当场排好，远处的等空闲，停止后全部还原', () => {
 		const events = observers(),
 			{ engine } = setup();
