@@ -79,7 +79,8 @@ createTypesetter().watch(document.body, 'article p, article li');
 import { createHyphenator } from 'paizi';
 import { enUS } from 'paizi/hyphens/en-us';
 
-createTypesetter({ hyphenate: createHyphenator(enUS) }).watch(document.body, 'article p, article li');
+const hyphenate = createHyphenator(enUS);
+createTypesetter({ hyphenate }).watch(document.body, 'article p, article li');
 ```
 
 还有几种常用的写法：
