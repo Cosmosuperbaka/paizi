@@ -1,6 +1,7 @@
 /**
  * 在真实浏览器里量回退率：同一批样文在一串版心宽度下逐一接管，统计没接管的段落、
- * 右缘没对齐的行、压在浮动上的字，以及为了对齐重写了几次。
+ * 右缘没对齐的行、压在浮动上的字、换宽后还没重排时走样的段落，以及为了对齐重写了几次。
+ * 用自带的字体时超出下面的限度就算失败。
  *
  *   node dev/fallback.ts [chrome firefox webkit] [--fuzz=400] [--wrap=32] [--widths=密|疏] [--out=结果.json]
  *
@@ -97,6 +98,12 @@ const widths =
 		? [262, 326, 390.5, 486, 612.3, 720]
 		: Array.from({ length: 40 }, (_, i) => 240 + i * 12.37);
 
+/** 没接管的最多占多少。两边都有浮动的窄栏里只剩三四个字宽，长单词放不下，只能交还给浏览器。 */
+const unmanaged = 0.001;
+/** 走样的最多占多少。文字拆成几截后，Firefox 有时把行内代码的边框留在上一行，WebKit 逐截取整。 */
+const strayed: Record<string, number> = { chrome: 0.002, firefox: 0.01, webkit: 0.006 };
+const failures: string[] = [];
+
 interface Row {
 	width: number;
 	rounds: number;
@@ -107,6 +114,8 @@ interface Row {
 	overflow: string[];
 	/** 有字压在浮动上的段落。 */
 	covered: string[];
+	/** 换宽后还没重排时，和没动过的高矮不同的段落。 */
+	shifted: [id: string, difference: number][];
 }
 const report: Record<string, unknown> = {};
 await perform(browsers, page, async (tab, name, origin) => {
@@ -141,10 +150,27 @@ await perform(browsers, page, async (tab, name, origin) => {
 				return false;
 			};
 			const original = main.innerHTML;
+			const heights = () => blocks.map((element) => element.getBoundingClientRect().height);
+			const untouched = widths.map((width) => {
+				main.style.width = `${width}px`;
+				return heights();
+			});
+			/** 换宽后先交还给浏览器折行，应当和没动过一样高。 */
+			const shifted = (index: number) => {
+				const managed = blocks.filter(({ dataset }) => dataset.pz === 'set');
+				for (const { dataset } of managed) dataset.pz = 'stale';
+				const stale = heights();
+				for (const { dataset } of managed) dataset.pz = 'set';
+				return blocks.flatMap(({ id }, i): Row['shifted'] => {
+					const difference = (stale[i] ?? 0) - (untouched[index]?.[i] ?? 0);
+					return Math.abs(difference) > 0.5 ? [[id, difference]] : [];
+				});
+			};
 			const rows: Row[] = [];
 			let ms = 0;
-			for (const width of widths) {
+			for (const [index, width] of widths.entries()) {
 				main.style.width = `${width}px`;
+				const moved = shifted(index);
 				const start = performance.now();
 				typesetter.typeset(blocks);
 				ms += performance.now() - start;
@@ -155,6 +181,7 @@ await perform(browsers, page, async (tab, name, origin) => {
 					crooked: [],
 					overflow: [],
 					covered: [],
+					shifted: moved,
 				};
 				for (const element of blocks) {
 					const { status, reason, error, rounds, plan } = typesetter.inspect(element);
@@ -177,11 +204,14 @@ await perform(browsers, page, async (tab, name, origin) => {
 		result.rows.reduce((sum, row) => sum + pick(row).length, 0);
 	const skipped = count((row) => row.skipped),
 		crooked = count((row) => row.crooked),
+		overflow = count((row) => row.overflow),
+		covered = count((row) => row.covered),
+		shifted = count((row) => row.shifted),
 		rounds = result.rows.reduce((sum, row) => sum + row.rounds, 0);
 	console.log(
 		`${name}：共 ${total} 段次，未接管 ${skipped}（${((skipped / total) * 100).toFixed(3)}%），` +
-			`右缘不齐 ${crooked}，放不下 ${count((row) => row.overflow)}，` +
-			`压在浮动上 ${count((row) => row.covered)}，重写 ${rounds} 次，` +
+			`右缘不齐 ${crooked}，放不下 ${overflow}，压在浮动上 ${covered}，` +
+			`过期时走样 ${shifted}，重写 ${rounds} 次，` +
 			`还原${result.restored ? '一致' : '不一致'}，用时 ${result.ms.toFixed(0)} ms`,
 	);
 	const reasons = new Map(result.rows.flatMap((row) => row.skipped));
@@ -199,6 +229,26 @@ await perform(browsers, page, async (tab, name, origin) => {
 	if (wide.size) console.log('  放不下：', [...wide].slice(0, 12).join('、'));
 	for (const row of result.rows.filter((row) => row.covered.length).slice(0, 8))
 		console.log(`  宽 ${row.width.toFixed(2)} 压在浮动上：`, row.covered.slice(0, 8).join('、'));
+	const moved = new Map(result.rows.flatMap((row) => row.shifted));
+	if (moved.size)
+		console.log(
+			'  过期时走样：',
+			[...moved]
+				.slice(0, 12)
+				.map(([id, difference]) => `${id} ${difference.toFixed(1)}`)
+				.join('、'),
+		);
 	report[name] = { total, ...result };
+	if (
+		crooked + overflow + covered ||
+		!result.restored ||
+		skipped / total > unmanaged ||
+		shifted / total > (strayed[name] ?? 0)
+	)
+		failures.push(name);
 });
 if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, '\t')}\n`);
+if (failures.length && !values.font) {
+	console.error(`✗ ${failures.join('、')} 超出限度`);
+	process.exitCode = 1;
+}

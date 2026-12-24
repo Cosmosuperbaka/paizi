@@ -4,8 +4,12 @@
  * 打印时行宽另算，整段交还给浏览器排。
  */
 @media not print {
-	/* 都标成 important：页面给段落写的 text-wrap、hyphens 之类只要盖过一条，断行就全错了。 */
-	.pz-set {
+	/*
+	 * 宽度、字体或内容刚变、还没轮到重排的段落标成 stale，先由浏览器照原样折行，免得沿用旧的断行。
+	 * 下面凡是带 :not 的，过期时都不作数。
+	 * 都标成 important：页面给段落写的 text-wrap、hyphens 之类只要盖过一条，断行就全错了。
+	 */
+	.pz-set:where(:not([data-pz="stale"])) {
 		white-space: nowrap !important;
 		text-align-last: auto !important;
 		hyphens: manual !important;
@@ -13,10 +17,6 @@
 		/* 标点空白与中西间距都由引擎给出，浏览器再加一份就会重复。 */
 		text-spacing-trim: space-all !important;
 		text-autospace: no-autospace !important;
-	}
-	/* 宽度、字体或内容刚变，还没轮到重排的段落先交还给浏览器折行，免得沿用旧的断行。 */
-	.pz-set[data-pz="stale"] {
-		white-space: normal !important;
 	}
 	[data-pz="stale"] .pz-run {
 		margin-inline-start: 0 !important;
@@ -27,7 +27,7 @@
 		display: none;
 	}
 	/* 断在哪里由引擎决定，留着它浏览器可能在行首再断一次。 */
-	.pz-set wbr {
+	.pz-set:where(:not([data-pz="stale"])) wbr {
 		display: none;
 	}
 	.pz-break::before {
@@ -39,22 +39,18 @@
 		/* biome-ignore lint/suspicious/noDuplicateProperties: 不认识替代文字写法的浏览器退回上一行 */
 		content: "-\A" / "";
 	}
-	.pz-full {
+	.pz-set:where(:not([data-pz="stale"])) .pz-full {
 		font-variant-east-asian: full-width;
 	}
 	/* 行尾的空格。换行符挡在后面，Firefox 不会收掉它，居中与横向滚动就把它也算进去。 */
-	.pz-gap {
+	.pz-set:where(:not([data-pz="stale"])) .pz-gap {
 		font-size: 0 !important;
 		line-height: 0 !important;
 		letter-spacing: 0 !important;
 		word-spacing: 0 !important;
 	}
-	[data-pz="stale"] .pz-gap {
-		font-size: inherit !important;
-		line-height: inherit !important;
-	}
-	/* 段落不折行是引擎的事，行内块、浮动与浮层里面照旧。 */
-	.pz-atom {
+	/* 段落不折行是引擎的事，行内块、浮动与浮层里面照旧；页面自己写了的，听页面的。 */
+	:where(.pz-atom) {
 		white-space: normal;
 	}
 	/* 量版心用的空行：两枚零宽的标记隔一个空格，两端对齐会把它们撑到这一行的两头。 */
