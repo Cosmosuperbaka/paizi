@@ -1,0 +1,59 @@
+{
+	"name": "paizi",
+	"version": "0.1.0",
+	"description": "网页上的中西文段落排版：整段一起断行，标点挤压、避头尾、中西间距、西文断词，写进页面以后再按实际版面校正",
+	"keywords": [
+		"typesetting",
+		"typography",
+		"chinese",
+		"cjk",
+		"clreq",
+		"justify",
+		"line-breaking",
+		"kinsoku",
+		"hyphenation",
+		"排版",
+		"断行",
+		"两端对齐",
+		"标点挤压",
+		"避头尾"
+	],
+	"license": "MIT",
+	"author": "Cosmosuperbaka",
+	"type": "module",
+	"sideEffects": [
+		"*.css"
+	],
+	"exports": {
+		".": "./dist/index.js",
+		"./dom": "./dist/dom/index.js",
+		"./style.css": "./dist/style.css",
+		"./hyphens/en-us": "./dist/hyphens/en-us.js",
+		"./punctuation": "./dist/punctuation.js"
+	},
+	"files": [
+		"dist",
+		"CHANGELOG.md"
+	],
+	"packageManager": "pnpm@10.17.1",
+	"scripts": {
+		"build": "node scripts/build.ts",
+		"demo": "node scripts/demo.ts --serve",
+		"lint": "biome check --error-on-warnings .",
+		"typecheck": "tsc -p tsconfig.json && tsc -p dev/tsconfig.json",
+		"test": "vitest run",
+		"browsers": "node dev/fallback.ts --widths=疏 --fuzz=60 && node dev/scenes.ts",
+		"pack:check": "node scripts/pack-check.ts",
+		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm pack:check",
+		"prepack": "node scripts/build.ts"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.10",
+		"@types/node": "^26.6.12",
+		"esbuild": "^0.28.2",
+		"happy-dom": "^21.0.4",
+		"playwright": "1.65.1",
+		"typescript": "7.0.2",
+		"vitest": "^5.1.2"
+	}
+}

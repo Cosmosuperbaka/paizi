@@ -1,0 +1,11 @@
+# 依赖与产物
+node_modules/
+dist/
+*.tgz
+
+# 本地笔记与工具
+.agent-notes/
+.idea/
+.vscode/
+.DS_Store
+*.log

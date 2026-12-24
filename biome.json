@@ -1,0 +1,14 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": { "includes": ["**", "!**/pnpm-lock.yaml", "!fixtures/tables"] },
+	"formatter": { "indentStyle": "tab", "lineWidth": 100 },
+	"linter": {
+		"rules": {
+			"preset": "recommended",
+			"complexity": { "noImportantStyles": "off" },
+			"style": { "noDescendingSpecificity": "off" }
+		}
+	},
+	"javascript": { "formatter": { "quoteStyle": "single" } }
+}
