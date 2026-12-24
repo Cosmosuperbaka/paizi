@@ -58,7 +58,17 @@ import { enUS } from 'paizi/hyphens/en-us';
 createTypesetter({ hyphenate: createHyphenator(enUS) });
 ```
 
-断词用 Liang 的算法，模式表单独放，要用才引入。别的语言可以自己给 `{ patterns, exceptions }`，格式与 TeX 的断词表相同。静态站点可以在构建时算好断点，只把用到的词交给浏览器：
+断词用 Liang 的算法，模式表单独放，要用才引入。英文表只断英文，和中文、俄文这类段落里夹的西文；标明 `lang="fr"`、`lang="de"` 的不断。别的语言可以自己给 `{ lang, patterns, exceptions }`，格式与 TeX 的断词表相同；几种语言都要断时按第二个参数挑：
+
+```js
+const english = createHyphenator(enUS);
+const french = createHyphenator({ lang: 'fr', patterns: '…' });
+createTypesetter({
+	hyphenate: (word, lang) => (lang?.startsWith('fr') ? french : english)(word, lang),
+});
+```
+
+静态站点可以在构建时算好断点，只把用到的词交给浏览器：
 
 ```js
 createHyphenator({ patterns: '', exceptions: 'ty-pog-ra-phy al-go-rithm' });

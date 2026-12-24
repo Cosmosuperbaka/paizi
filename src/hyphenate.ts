@@ -1,4 +1,6 @@
 export interface HyphenationData {
+	/** 断词表是哪种语言的，例如 `en`。写了就不去断标明是别的西文的词。 */
+	lang?: string;
 	/** 空白分隔的 TeX 断词模式，例如 `.ach4 hy3ph`。 */
 	patterns: string;
 	/** 空白分隔的例外词，用连字符标出断点；没有连字符的词不断。 */
@@ -12,12 +14,22 @@ export interface HyphenatorOptions {
 	min?: number;
 }
 
+/** 语言与文种，例如 en 和 Latn。没有写、写错的标记认不出来，返回空。 */
+function locale(lang: string | undefined) {
+	try {
+		return lang ? new Intl.Locale(lang).maximize() : undefined;
+	} catch {
+		return;
+	}
+}
+
 /**
  * Liang 的断词算法：词的两端加点，所有匹配的模式在各字母间取最大的数字，奇数处可断。
- * 返回的函数给出可断处的字母下标。
+ * 返回的函数给出可断处的字母下标。中文、俄文段落里夹的西文多半是英语，照样断；法语、德语这些
+ * 自己就用拉丁字母的，断法各不相同，交给它们自己的断词表。
  */
 export function createHyphenator(
-	{ patterns, exceptions = '' }: HyphenationData,
+	{ lang: own, patterns, exceptions = '' }: HyphenationData,
 	{ left = 2, right = 3, min = 6 }: HyphenatorOptions = {},
 ) {
 	const rules = new Map<string, number[]>();
@@ -44,9 +56,20 @@ export function createHyphenator(
 		}
 		known.set(entry.replaceAll('-', '').toLowerCase(), points);
 	}
-	return (word: string): readonly number[] => {
+	const language = locale(own)?.language;
+	const foreign = new Map<string, boolean>();
+	function other(lang: string) {
+		let result = foreign.get(lang);
+		if (result === undefined) {
+			const { language: spoken, script } = locale(lang) ?? {};
+			result = script === 'Latn' && spoken !== language;
+			foreign.set(lang, result);
+		}
+		return result;
+	}
+	return (word: string, lang?: string): readonly number[] => {
 		const key = word.toLowerCase();
-		if (key.length < min) return [];
+		if (key.length < min || (language && lang && other(lang))) return [];
 		let points = known.get(key);
 		if (points) return points;
 		const text = `.${key}.`,

@@ -27,6 +27,15 @@ it('短词不断，两端留足字母', () => {
 	expect(split('hyphenation', { left: 3 })).toBe('hyphen-ation');
 	expect(split('typography', { right: 4 })).toBe('ty-pog-raphy');
 });
+it('断词表只管自己的语言，中文段落里的英文照样断', () => {
+	const hyphenate = createHyphenator(enUS);
+	for (const lang of [undefined, '', 'en', 'en-GB', 'zh-CN', 'zh-Hant-TW', 'ja', 'ru', 'no_such!'])
+		expect(hyphenate('typography', lang), lang).toEqual([2, 5, 7]);
+	for (const lang of ['fr', 'de-AT', 'vi', 'zh-Latn'])
+		expect(hyphenate('typography', lang), lang).toEqual([]);
+	const own = createHyphenator({ patterns: 'a1b' }, { min: 1 });
+	expect(own('zzabzzz', 'fr')).toEqual([3]);
+});
 it('模式取最大的数字，偶数压住奇数', () => {
 	const own = createHyphenator({ patterns: 'b1c b2cd .a1b' }, { left: 1, right: 1, min: 1 });
 	expect(own('abce')).toEqual([1, 2]);
