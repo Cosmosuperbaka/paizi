@@ -18,6 +18,7 @@ const visible = (a: Section, i: number) =>
 const LEGAL = 1,
 	EMERGENCY = 2;
 const emergencies = new Set(['紧急拆词', '数字组合', '协议分隔']);
+const letter = /^\p{L}/u;
 
 /** 一节文字的前缀和与逐接缝属性。下标 i 的接缝在第 i 个字素之前。 */
 export class Geometry {
@@ -56,8 +57,9 @@ export class Geometry {
 	readonly orphanAfter: number;
 	readonly western: boolean;
 	readonly tone: Tone;
-	/** 四类空白的权重，以及从小到大的次序。 */
+	/** 四类空白的权重与它的平方根，以及从小到大的次序。 */
 	readonly weights: number[];
+	readonly roots: number[];
 	readonly order: number[];
 
 	constructor(a: Section, p: Paragraph) {
@@ -101,6 +103,7 @@ export class Geometry {
 		this.western = han * 5 < letters;
 		this.tone = this.western ? q.latin : q.han;
 		this.weights = q.squeeze.map((weight) => Math.max(weight, 1e-6));
+		this.roots = this.weights.map(Math.sqrt);
 		this.order = [0, 1, 2, 3].sort((x, y) => this.weights[x]! - this.weights[y]!);
 		this.words();
 		const glyph = (text: string, i: number) => p.measure(text, a.style[i]!);
@@ -285,30 +288,64 @@ export class Geometry {
 			rule = a.rule[i]!,
 			left = a.style[i - 1];
 		let cost = 0;
-		if (rule === '') cost = a.inner[i] === 1 ? q.insideWord : a.inner[i] === 2 ? q.particle : 0;
+		if (rule === '') cost = [0, q.insideWord, q.enclitic, q.proclitic][a.inner[i] ?? 0]!;
 		else if (rule === '数字接汉字') cost = q.digitHan;
 		else if (rule === '破折省略避头') cost = q.dashStart;
 		// 句点后面断开会被看成一句话说完了，比斜杠、连字符难认。
 		else if (rule === '分隔符')
 			cost = (left?.code ? q.codeSeparator : q.separator) * (a.text[i - 1] === '.' ? 3 : 1);
 		else if (rule === '大小写交界') cost = q.codeHump;
-		else if (rule === '断词') {
-			let start = i,
-				end = i;
-			while (start > 0 && a.kind[start - 1] === K.word && a.space[start]! < 0) start--;
-			while (end < a.text.length && a.kind[end] === K.word && (end === i || a.space[end]! < 0))
-				end++;
-			cost =
-				this.tone.hyphen +
-				(/^\P{L}*\p{Lu}/u.test(a.text.slice(start, i).join('')) ? q.hyphenCapital : 0) +
-				(end === a.text.length ? q.hyphenLast : 0);
-		} else if (emergencies.has(rule)) {
+		else if (rule === '断词') cost = this.hyphenCost(i);
+		else if (emergencies.has(rule)) {
 			this.legal[i] = EMERGENCY;
 			this.breakCost[i] = q.emergency * (rule === '紧急拆词' ? 1 : 2);
 			return;
 		} else return;
+		if (i && i < a.text.length && !this.paused(i)) {
+			cost += q.unpaused;
+			if (this.alone(i - 1)) cost += q.loneLetter;
+		}
 		this.legal[i] = i ? LEGAL : 0;
 		this.breakCost[i] = cost;
+	}
+
+	/** 断开一个词的代价。首字母大写的多半是专名；只剩两三个字母的那一头，看不出是什么词。 */
+	private hyphenCost(i: number) {
+		const { a, p, tone } = this,
+			q = p.params;
+		let start = i,
+			end = i;
+		while (start > 0 && a.kind[start - 1] === K.word && a.space[start]! < 0) start--;
+		while (end < a.text.length && a.kind[end] === K.word && (end === i || a.space[end]! < 0)) end++;
+		const letters = (from: number, to: number) =>
+			a.text.slice(from, to).filter((ch) => letter.test(ch)).length;
+		return (
+			tone.hyphen +
+			(/^\P{L}*\p{Lu}/u.test(a.text.slice(start, i).join('')) ? q.hyphenCapital : 0) +
+			(end === a.text.length ? q.hyphenLast : 0) +
+			(letters(start, i) < 3 || letters(i, end) < 4 ? q.hyphenShort : 0)
+		);
+	}
+
+	/** 前面刚停顿过：点号、省略号或破折号，后面还可以跟着收尾的引号与括号。 */
+	private paused(i: number) {
+		const { a } = this;
+		let j = i - 1;
+		while (j > 0 && (a.kind[j] === K.close || /[’”'")\]]/u.test(a.text[j]!))) j--;
+		return (
+			/[\u2014\u2026,.;:!?]/u.test(a.text[j]!) || a.kind[j] === K.pause || a.kind[j] === K.stop
+		);
+	}
+
+	/** 自成一词的单个字母，后面是空格。 */
+	private alone(i: number) {
+		const { a } = this;
+		return (
+			a.kind[i] === K.word &&
+			a.space[i + 1]! >= 0 &&
+			letter.test(a.text[i]!) &&
+			(!i || a.space[i]! >= 0 || a.kind[i - 1] !== K.word || /^[("'“‘[]/u.test(a.text[i - 1]!))
+		);
 	}
 
 	/** 从 s 到 e 至少要占多宽：能收的都收到底，行缘也按收过的算。 */
@@ -426,7 +463,7 @@ export function evaluate(
 	out.ragged = false;
 	out.looseness = 0;
 	if (need > 0) {
-		const { weights } = g;
+		const { weights, roots } = g;
 		let rest = need,
 			flow = 0;
 		for (let t = 0; t < 4; t++) {
@@ -441,21 +478,21 @@ export function evaluate(
 			if (head && g.tier[s] === t) cap -= head;
 			if (tail && g.tier[end] === t) cap -= tail;
 			caps[t] = Math.max(0, cap);
-			flow += caps[t]! / weights[t]!;
+			flow += caps[t]! / roots[t]!;
 		}
-		// 各类收掉的比例与权重成反比，这样总代价最小；先到顶的退出，余下的继续分。
+		// 各类收掉的比例与权重的平方根成反比，这样总代价最小；先到顶的退出，余下的继续分。
 		let level = flow > 0 ? rest / flow : Infinity;
 		for (const t of g.order) {
-			if (level <= weights[t]!) break;
+			if (level <= roots[t]!) break;
 			rest -= caps[t]!;
-			flow -= caps[t]! / weights[t]!;
+			flow -= caps[t]! / roots[t]!;
 			level = flow > 1e-9 ? rest / flow : Infinity;
 		}
 		const excess = level === Infinity ? Math.max(0, rest) : 0;
 		for (let t = 0; t < 4; t++) {
-			const ratio = Math.min(1, level / weights[t]!);
+			const ratio = Math.min(1, level / roots[t]!);
 			ratios[t] = ratio;
-			strain += (weights[t]! * caps[t]! * ratio * ratio) / p.em;
+			strain += (weights[t]! * caps[t]! * ratio ** 3) / p.em;
 		}
 		if (excess > q.tolerance) {
 			out.overflow = excess;
@@ -729,7 +766,7 @@ export function materialize(
 	}
 	const rules = new Set<string>();
 	if (a.rule[e]) rules.add(a.rule[e]!);
-	if (a.inner[e]) rules.add(a.inner[e] === 1 ? '词内' : '虚词避头');
+	if (a.inner[e]) rules.add(['', '词内', '虚词避头', '虚词避尾'][a.inner[e]!]!);
 	return {
 		start: locate(s ? a.cut[s]! : a.begin),
 		end: locate(e === a.text.length ? a.limit : a.cut[e]!),

@@ -13,6 +13,7 @@ import {
 	prepareParagraph,
 	typeset,
 } from './index.ts';
+import { Geometry } from './line.ts';
 import { K, readParagraph } from './prepare.ts';
 
 const near = (value: number) => expect.closeTo(value, 6);
@@ -256,13 +257,13 @@ describe('标点挤压', () => {
 	});
 	it('各类空白一起收，夹注收得最多，其次句内点号，句末点号最少', () => {
 		const content = [text('水 ab《乙》丙，丁。戊己庚')];
-		// 中西间距可收 0.75，夹注两侧各 5，逗号 5，句号 5；比例与权重成反比。
-		const parameters = { squeeze: [0.001, 0.001, 0.002, 0.01] as const };
+		// 中西间距可收 0.75，夹注两侧各 5，逗号 5，句号 5；比例与权重的平方根成反比，这里是 1 : ½ : ⅕。
+		const parameters = { squeeze: [0.001, 0.001, 0.004, 0.025] as const };
 		const squeeze = (amount: number) =>
 			lay(content, 122 - amount, { parameters }).lines[0]!.compression;
 		expect(lay(content).lines[0]!.natural).toBe(122);
-		expect(squeeze(5.5)).toEqual([0, 4.3, 1, 0.2].map(near));
-		expect(squeeze(13.75)).toEqual([0, 10.75, 2.5, 0.5].map(near));
+		expect(squeeze(5.7)).toEqual([0, 4.3, 1, 0.4].map(near));
+		expect(squeeze(14.25)).toEqual([0, 10.75, 2.5, 1].map(near));
 		expect(squeeze(18)).toEqual([0, 10.75, 5, 2.25].map(near));
 	});
 	it('同一类里各处收掉的比例相同，字号小的收得少', () => {
@@ -378,13 +379,41 @@ describe('断行的取舍', () => {
 		expect(inner('给博客写')).toEqual([2]);
 		expect(inner('友链页面')).toEqual([1, 3]);
 		expect(inner('组件库')).toEqual([1, 2]);
+		expect(inner('在第三十里')).toEqual([2, 3]);
 		// 常独自成词的字不并进去。
 		expect(inner('混排时的间距')).toEqual([1, 5]);
 	});
-	it('虚词不单独落到行首', () => {
-		const value = '一二三四五六七八九十甲乙丙丁戊己庚辛壬的子丑寅卯辰巳午未申酉';
-		const broken = rows(lay(value, 200, { words: words([]) }));
-		expect(broken[0]!.endsWith('壬的') || !broken[1]!.startsWith('的')).toBe(true);
+	/** 哪几个字前面的接缝不好断：附在前一个词上的记附，靠在后一个词上的记靠。 */
+	const clitics = (value: string, list: string[] = []) => {
+		const { inner, rule } = readParagraph([text(value)], { words: words(list) }).sections[0]!;
+		return inner.flatMap((kind, i) =>
+			kind > 1 && !rule[i] ? [`${i}${kind === 2 ? '附' : '靠'}`] : [],
+		);
+	};
+	it('单字的虚词跟着它所附的词，西文词前后也一样', () => {
+		expect(clitics('桥上的灯在江边', ['江边'])).toEqual(['1附', '2附', '5靠']);
+		expect(clitics('用 River 的数据', ['数据'])).toEqual(['1靠', '6附']);
+		// 夹注前面的虚词离了它也悬着；词里的同一个字不算。
+		expect(clitics('在《江边》', ['江边'])).toEqual(['1靠']);
+		expect(clitics('地方现在', ['地方', '现在'])).toEqual([]);
+	});
+	it('虚词不单独落到行首，也不悬在行尾', () => {
+		const pairs = '甲乙丙丁戊己庚辛壬癸'.repeat(4),
+			rest = '子丑寅卯辰巳午未',
+			list = `${pairs}${rest}`.match(/../gu) ?? [];
+		const first = (between: string) =>
+			rows(lay(`${pairs}${between}${rest}`, 410, { words: words(list) }))[0];
+		expect(first('桥的')).toBe(pairs);
+		expect(first('在')).toBe(pairs);
+		// 换成实词，满行断开最匀。
+		expect(first('桥')).toBe(`${pairs}桥`);
+	});
+	it('松紧差不多时，断在标点停顿的地方', () => {
+		const value = `${'甲乙丙丁戊己庚辛壬癸'.repeat(8).slice(0, 79)}，子丑寅卯辰巳午未`;
+		const last = (parameters = {}) =>
+			rows(lay(value, 810, { words: null, parameters }))[0]!.slice(-1);
+		expect(last()).toBe('，');
+		expect(last({ unpaused: 0 })).toBe('子');
 	});
 	it('末行不留孤字，带一个点号也算孤字', () => {
 		const plan = lay(`${'一二三四五六七八九十'.repeat(2)}甲。`, 200, { words: null });
@@ -403,6 +432,52 @@ describe('断行的取舍', () => {
 		expect(broken.hyphen!.outdent).toBeCloseTo(2.5, 6);
 		expect(broken.rules).toContain('断词');
 		expect(broken.used - broken.available).toBeLessThanOrEqual(0.02);
+	});
+	/** 断在第 at 个字符之前要付的代价。 */
+	const cost = (value: string, at: number, hyphenate?: () => number[]) => {
+		const p = readParagraph([text(value)], hyphenate ? { hyphenate } : {});
+		return new Geometry(p.sections[0]!, p).breakCost[at]!;
+	};
+	it('点号、省略号与破折号后面算停顿，引号、括号跟在它们后面也算', () => {
+		for (const [value, at] of [
+			['甲，乙', 2],
+			['甲。”乙', 3],
+			['甲……乙', 3],
+			['甲——乙', 3],
+			['so, it', 3],
+			['so,” it', 4],
+		] as const)
+			expect(cost(value, at), value).toBe(0);
+		for (const [value, at] of [
+			['《甲》乙', 3],
+			['我们走', 2],
+			['so it', 2],
+			['(so) it', 4],
+		] as const)
+			expect(cost(value, at), value).toBe(defaults.unpaused);
+	});
+	it('断词不留两三个字母的一截，单个字母的词不留在行尾', () => {
+		const points = () => [2, 4, 7];
+		const [head, middle, tail] = [2, 4, 7].map((at) => cost('typography is', at, points)) as [
+			number,
+			number,
+			number,
+		];
+		expect(head - middle).toBeCloseTo(defaults.hyphenShort, 6);
+		expect(tail - middle).toBeCloseTo(defaults.hyphenShort, 6);
+		const plain = cost('see it now', 3);
+		for (const [value, at] of [
+			['see a river', 4],
+			['(I agree', 2],
+			['a river', 1],
+		] as const)
+			expect(cost(value, at) - plain, value).toBeCloseTo(defaults.loneLetter, 6);
+		// 缩写的后半截、数字和变量旁边的数不算。
+		for (const [value, at] of [
+			['it’s now', 4],
+			['page 7 now', 5],
+		] as const)
+			expect(cost(value, at), value).toBeCloseTo(plain, 6);
 	});
 	it('软连字符只在断开时显示，网址、标识符与代码不断词', () => {
 		const hyphenate = () => [2, 4];
@@ -573,9 +648,9 @@ describe('版式', () => {
 
 describe('短语切分', () => {
 	it.each([
-		['写一个排版引擎：断行、挤压与留白', '写|一个|排版|引擎：|断行、|挤压|与|留白'],
-		['他说"你好"，就走了', '他|说|"你好"，|就|走了'],
-		['把 Node.js 升到 26.8 以后', '把 |Node.js |升到 |26.8 以后'],
+		['写一个排版引擎：断行、挤压与留白', '写|一个|排版|引擎：|断行、|挤压|与留白'],
+		['他说"你好"，就走了', '他|说|"你好"，|就走了'],
+		['把 Node.js 升到 26.8 以后', '把 Node.js |升到 |26.8 以后'],
 		['2026 年的 100% 折扣', '2026 年的 |100% |折扣'],
 		['第一\n第二', '第一\n|第二'],
 	])('只在词与词之间分开，标点、单位跟着前后的词：%s', (value, parts) => {

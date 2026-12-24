@@ -2,20 +2,24 @@
 import type { PrepareOptions } from './model.ts';
 import { joined, K, type Section } from './prepare.ts';
 
-/** 附在前一个词上的虚词。落到行首会把一个短语拆成两半，读者要回头找它修饰的是什么。 */
-const particles = '的地得了着过们吗呢吧啊呀嘛啦么';
+/** 附在前一个词后面的单字：助词、语气词与方位词。落到行首就和它所附的词分在了两行。 */
+const enclitics = '的地得了着过们吗呢吧啊呀嘛啦么上下里内外中时';
+/** 靠在后一个词前面的单字：介词、连词、否定词、副词、指代与能愿动词。单独留在行尾，这一句就悬在半空。 */
+const proclitics =
+	'在从向往朝对把被将由用以为跟和与同给让叫使比按到自至因及或而且并但若如' +
+	'不没未别很太更最极越都也还又再就才只已正刚曾仍便却则' +
+	'这那哪每各某几一第会能可要想应该须愿敢';
 /** 常紧挨着人名的虚词，不算进名字里。 */
 const linkers = '和与及或跟同对把被给向从在是由让叫请';
 /** 常常独自成词的单字。 */
-const lone =
-	`${particles}${linkers}不没也都就还又再才只很太更最已曾将会能可要想有无为以于到至而但若如因` +
-	'所其此这那哪每各某我你他她它们您谁上下里外中内前后时年月日来去走看说写做用换个些点';
+const lone = `${enclitics}${proclitics}${linkers}有无于请所其此我你他她它您谁前后年月日来去走看说写做换个些点`;
 const numerals = /[〇零一二两三四五六七八九十百千万亿]/u;
 let native: Intl.Segmenter | undefined;
 
 /**
- * 标出汉字之间哪些接缝在词内。中文每个字后都能断行，但按词分行读得更快
- * （Li, Zhao & Pollatsek 2012），所以词内断开只加一点代价，不禁止。
+ * 标出每道接缝两边有多亲。中文每个字后都能断行，但一个词分在两行时，读者要多花一百多毫秒
+ * （Li, Zhao & Pollatsek 2012；Zhang, Bai & Li 2022）；单字的虚词离了所附的词也站不住。
+ * 都只加代价，不禁止。
  */
 export function wordInteriors(a: Section, segmenter: PrepareOptions['words']) {
 	const n = a.text.length;
@@ -33,17 +37,23 @@ export function wordInteriors(a: Section, segmenter: PrepareOptions['words']) {
 	}
 	const edges = new Set<number>();
 	for (const { index } of segmenter.segment(text)) edges.add(index);
-	for (let i = 1; i < n; i++) {
-		if (a.kind[i] !== K.han || a.kind[i - 1] !== K.han || a.space[i]! >= 0) continue;
-		const left = a.text[i - 1]!,
-			right = a.text[i]!;
-		if (!edges.has(starts[i]!) || (numerals.test(left) && numerals.test(right))) a.inner[i] = 1;
-		else if (particles.includes(right)) a.inner[i] = 2;
-	}
 	const single = (i: number) =>
 		a.kind[i] === K.han &&
 		edges.has(starts[i]!) &&
 		(i + 1 === n || a.space[i + 1]! >= 0 || edges.has(starts[i + 1]!));
+	for (let i = 1; i < n; i++) {
+		const left = a.text[i - 1]!,
+			right = a.text[i]!,
+			adjacent = a.kind[i] === K.han && a.kind[i - 1] === K.han && a.space[i]! < 0;
+		if (
+			adjacent &&
+			(!edges.has(starts[i]!) || (numerals.test(right) && (numerals.test(left) || left === '第')))
+		)
+			a.inner[i] = 1;
+		else if (single(i) && enclitics.includes(right) && (adjacent || letter.test(left)))
+			a.inner[i] = 2;
+		else if (single(i - 1) && proclitics.includes(left)) a.inner[i] = 3;
+	}
 	// 词典不认识的词会被切成一个个单字，例如「博客」「页面」。连着的这类单字两两并成词，
 	// 单数时末三个并在一起。
 	const unknown = (i: number) =>

@@ -101,7 +101,8 @@ export interface Parameters {
 	line: number;
 	/**
 	 * 一行放不下时各类空白一起收，权重越小收得越多：西文词距、夹注与中西间距、句内点号、
-	 * 句末点号。代价是权重 × 可收宽度（em）× 收掉比例的平方。
+	 * 句末点号。代价是权重 × 可收宽度（em）× 收掉比例的立方，和放宽同一把尺子：收一点看不出来，
+	 * 收到底才显眼。
 	 */
 	squeeze: readonly [number, number, number, number];
 	/** 相对放宽超过这个数才算看得出来，只用于连续松行。 */
@@ -109,8 +110,12 @@ export interface Parameters {
 
 	/** 在汉语词内部断开。 */
 	insideWord: number;
-	/** 结构助词、语气词落在行首。 */
-	particle: number;
+	/** 助词、语气词、方位词落在行首，和前面的词分开。 */
+	enclitic: number;
+	/** 单字的介词、否定词、副词等留在行尾，和后面的词分开。 */
+	proclitic: number;
+	/** 断在没有标点停顿的地方。 */
+	unpaused: number;
 	/** 数字与后面的汉字分行。 */
 	digitHan: number;
 	/** 成对破折号或省略号落在行首。 */
@@ -119,10 +124,13 @@ export interface Parameters {
 	separator: number;
 	codeSeparator: number;
 	codeHump: number;
-	/** 断开首字母大写的词另加；与上一行连续断词另加；断开段落最后一个词另加。 */
+	/** 断开首字母大写的词另加；与上一行连续断词另加；断开段落最后一个词另加；一头只剩两三个字母另加。 */
 	hyphenCapital: number;
 	hyphenLadder: number;
 	hyphenLast: number;
+	hyphenShort: number;
+	/** 单个字母的词留在行尾，例如英文的 a 与 I、捷克文的 v 与 k。 */
+	loneLetter: number;
 	/** 放不进一行的长词逐字素拆开。 */
 	emergency: number;
 	/** 每一处超宽，另按超出的 em 数加价。 */
@@ -152,10 +160,12 @@ export const defaults: Readonly<Parameters> = {
 	protrusion: 1,
 	tolerance: 0.02,
 	line: 0.004,
-	squeeze: [0.17, 0.03, 0.06, 0.4],
+	squeeze: [0.25, 0.06, 0.13, 0.4],
 	noticeable: 0.3,
-	insideWord: 0.04,
-	particle: 0.012,
+	insideWord: 0.12,
+	enclitic: 0.04,
+	proclitic: 0.04,
+	unpaused: 0.01,
 	digitHan: 0.03,
 	dashStart: 0.05,
 	separator: 0.08,
@@ -164,6 +174,8 @@ export const defaults: Readonly<Parameters> = {
 	hyphenCapital: 0.3,
 	hyphenLadder: 0.12,
 	hyphenLast: 0.3,
+	hyphenShort: 0.1,
+	loneLetter: 0.05,
 	emergency: 30,
 	overflow: 10000,
 	orphan: 1,
