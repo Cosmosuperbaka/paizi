@@ -1,0 +1,45 @@
+name: 验证
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 同一分支有了新的推送，旧的就不用跑完。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: 检查、测试与成品
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: 安装 pnpm
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+
+  browsers:
+    name: 真实浏览器
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: 安装 pnpm
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: node dev/fallback.ts chromium firefox webkit --widths=疏 --fuzz=60
+      - run: node dev/scenes.ts chromium firefox webkit
