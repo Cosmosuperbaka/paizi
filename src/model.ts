@@ -66,6 +66,11 @@ export interface Tone {
 	 * 不如照参差的排法留着。
 	 */
 	shortfall: readonly [number, number];
+	/**
+	 * 留白超过行宽两成的部分，平方乘此系数再加价，不影响这一行拉不拉满。短一点没人在意，空掉半行
+	 * 就像段落在那里结束了，宁可前后几行都松一点。
+	 */
+	hollow: number;
 }
 
 /**
@@ -172,6 +177,7 @@ export const defaults: Readonly<Parameters> = {
 		shortLast: 0.1,
 		tracking: 0,
 		shortfall: [12, 30],
+		hollow: 900,
 	},
 	latin: {
 		hyphen: 0.08,
@@ -183,6 +189,7 @@ export const defaults: Readonly<Parameters> = {
 		shortLast: 0.5,
 		tracking: 0.007,
 		shortfall: [2, 30],
+		hollow: 500,
 	},
 };
 

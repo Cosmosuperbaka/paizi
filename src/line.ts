@@ -359,6 +359,8 @@ export interface Goal {
 
 /** 右侧的空余占到行宽的几成才算显眼。没有缝可拉的行常常只短一点，不该和短一大截的一样贵。 */
 const evident = 0.1;
+/** 占到几成就开始像段落的结尾。 */
+const hollow = 0.2;
 /** 词距放宽到多少倍时字距开始分担、到多少倍时用满。 */
 const share = { from: 0.25, to: 0.5 };
 const shared = (x: number) => Math.min(1, Math.max(0, (x - share.from) / (share.to - share.from)));
@@ -475,7 +477,7 @@ export function evaluate(
 				strain = stretched;
 			} else {
 				out.ragged = true;
-				strain = short;
+				strain = short + tone.hollow * Math.max(0, blank - hollow) ** 2;
 			}
 		} else out.used = width;
 	}

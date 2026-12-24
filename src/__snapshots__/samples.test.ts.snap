@@ -1,9 +1,9 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`代码、内边距、长网址、强制换行与脚注 1`] = `
-"把观测稿放进↵  108/189  松 0  价 24.86
-‹notes/river_bank.v2-↵  182.88/189  松 0  价 4.86
-〔初稿字+1.15〕›〔，再抄下这一站字+1.38〕的↵  177/189  松 +0.77  价 0.47  虚词避头
+"〔把观测稿放进字+4.01〕‹notes/↵  164.96/189  松 +2.23  价 11.18  分隔符
+river_bank.v2-初↵  140.92/189  松 0  价 22.34  词内
+〔稿字+2.87〕›〔，再抄下这一站字+3.45〕的↵  162/189  松 +1.91  价 7.04  虚词避头
 地址〔：字-5.37〕https://example.↵  194.37/189  松 -0.6  挤 0/0/5.37/0  价 0.25  分隔符
 com/observatory/↵  153.71/189  松 0  价 17.69  分隔符
 riverbank/winter-↵  153.83/189  松 0  价 17.67  分隔符
@@ -56,7 +56,7 @@ exports[`英文段落按西文的规矩断行、断词 2`] = `
 "〔The␠river␠had␠been␠rising␠since字+0.13词+4.74〕␠↵  272.14/300  松 +1.04  价 1.13
 early〔␠Tuesday,␠and␠by␠evening␠the词+0.22〕␠↵  298.89/300  松 +0.05  价 0.52
 〔lanterns␠along␠the␠embankment字+0.13词+4.79〕␠↵  281.77/300  松 +1.05  价 1.7
-were␠reflected␠twice:␠once␠↵  230.62/300  松 0  价 8.94
-〔in␠the␠water␠and␠once␠in␠the␠wet字+0.1词+2.17〕␠↵  281.59/300  松 +0.46  价 0.1
-concatenation〔␠of␠paving␠stones.词+0.69〕¶  274.45/300  松 +0.15  价 0.02"
+were␠reflected␠twice:␠once␠in␠↵  253.1/300  松 0  价 6.69
+〔the␠water␠and␠once␠in␠the␠wet字+0.13词+6.17〕␠↵  259.11/300  松 +1.35  价 2.46
+concatenation〔␠of␠paving␠stones.词+0.69〕¶  274.45/300  松 +0.15  价 0.01"
 `;

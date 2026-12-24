@@ -466,6 +466,31 @@ describe('版式', () => {
 		expect(space).toBeGreaterThan(2.5);
 		expect(space).toBeLessThan(3.1);
 	});
+	it('长词前面多出来的空匀给前几行，不让哪一行空掉一大截', () => {
+		const emptiest = (fragments: Fragment[], widths: number) =>
+			Math.min(
+				...lay(fragments, widths)
+					.lines.slice(0, -1)
+					.map((line) => line.used / line.available),
+			);
+		const chinese = [
+			text('我们写了一个脚本，每隔十五分钟拉一次数据。放不下的词整个挪到下一行，'),
+			text('这一行剩多少就摊多少，遇到 '),
+			text('internationalization', { code: true }),
+			text(' 这样的长词，前一行的字就散开了。'),
+		];
+		for (let widths = 110; widths <= 220; widths += 5)
+			expect(emptiest(chinese, widths), `中文，行宽 ${widths}`).toBeGreaterThan(0.7);
+		const english = [
+			text(
+				'the river had been rising since early on Tuesday, and by the time we came to the bridge ',
+			),
+			text('getBoundingClientRect()', { code: true }),
+			text(' was already touching the lowest planks of it'),
+		];
+		for (let widths = 120; widths <= 220; widths += 5)
+			expect(emptiest(english, widths), `西文，行宽 ${widths}`).toBeGreaterThan(0.7);
+	});
 	it('整行都是代码时没有缝可拉，差一点点不当成留了一大截', () => {
 		const cost = (spare: number) => {
 			const code = text('reading_bank', { code: true });
