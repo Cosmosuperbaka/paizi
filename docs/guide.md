@@ -1,0 +1,131 @@
+# 使用手册
+
+- [接管页面里的段落](#接管页面里的段落)
+- [选项](#选项)
+- [西文断词](#西文断词)
+- [只用算法](#只用算法)
+- [哪些段落不接管](#哪些段落不接管)
+- [页面自己会变的时候](#页面自己会变的时候)
+- [字体](#字体)
+- [浏览器与打印](#浏览器与打印)
+
+## 接管页面里的段落
+
+```js
+import 'paizi/style.css';
+import { createTypesetter } from 'paizi/dom';
+
+await document.fonts.ready;
+const typesetter = createTypesetter();
+const stop = typesetter.watch(document.body, 'article p, article li');
+```
+
+正文没有到齐字体之前量出来的宽度不准，所以先等 `document.fonts.ready`。给段落写上 `text-align: justify`，接管前后的样子更接近，也少一次重排。
+
+| 方法                    | 作用                                                           |
+| ----------------------- | -------------------------------------------------------------- |
+| `watch(root, selector)` | 跟踪 `root` 里符合选择器的段落，返回停止函数                   |
+| `typeset(elements)`     | 立刻排好这些段落。改过内容以后也用它重排                       |
+| `reset(elements)`       | 还原成动手之前的样子                                           |
+| `inspect(element)`      | 看这一段排得怎么样：是否接管、没接管的原因、每一行的宽度与代价 |
+
+`watch` 先排视口附近的段落，其余等空闲。之后换宽、改字、增删段落、字体到齐、图片载入，都会自己重排。停止函数会停止跟踪并全部还原。
+
+## 选项
+
+| 选项         | 作用                                                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`       | `justify` 两端对齐（默认）；`ragged` 只选断点，不拉不挤；`balance` 用最少的行数并让各行一样长，适合标题。可以给一个函数逐段决定，也可以在元素上写 `data-typeset="ragged"` |
+| `hyphenate`  | 西文断词，见下。不给时只认原文里的软连字符                                                                                                                                |
+| `atoms`      | 当成整块、不拆开的行内元素的选择器，例如公式的外层                                                                                                                        |
+| `parameters` | 改动个别代价，全部条目见 `defaults` 的类型说明                                                                                                                            |
+
+## 西文断词
+
+```js
+import { createHyphenator } from 'paizi';
+import { createTypesetter } from 'paizi/dom';
+import { enUS } from 'paizi/hyphens/en-us';
+
+createTypesetter({ hyphenate: createHyphenator(enUS) });
+```
+
+断词用 Liang 的算法，模式表单独放，要用才引入。英文表只断英文，和中文、俄文这类段落里夹的西文；标明 `lang="fr"`、`lang="de"` 的不断。别的语言可以自己给 `{ lang, patterns, exceptions }`，格式与 TeX 的断词表相同。几种语言都要断时，按第二个参数挑：
+
+```js
+const english = createHyphenator(enUS);
+const french = createHyphenator({ lang: 'fr', patterns: '…' });
+createTypesetter({
+	hyphenate: (word, lang) => (lang?.startsWith('fr') ? french : english)(word, lang),
+});
+```
+
+静态站点可以在构建时算好断点，只把用到的词交给浏览器：
+
+```js
+createHyphenator({ patterns: '', exceptions: 'ty-pog-ra-phy al-go-rithm' });
+```
+
+## 只用算法
+
+`paizi` 这个入口不碰页面，给它文字和量宽的办法，它给出每行从哪里到哪里、每一串该加多少字距与词距。画布、SVG、PDF 都能用。
+
+```js
+import { explain, typeset } from 'paizi';
+
+const context = document.createElement('canvas').getContext('2d');
+const font = {
+	id: 'body',
+	measure(text, size) {
+		context.font = `${size}px "Noto Serif SC"`;
+		return context.measureText(text).width;
+	},
+};
+const plan = typeset([{ kind: 'text', text: '傍晚的风从江面上吹过来……', size: 18, font }], {
+	widths: 360,
+});
+for (const line of plan.lines) console.log(line.start, line.end, line.runs);
+console.log(explain(plan)); // 逐行写出间距与代价，方便看它为什么这么断
+```
+
+同一段要按几种宽度排时，先 `prepareParagraph` 再反复 `planParagraph`，切分和量宽只做一次。`widths` 可以给数组，前几行各有各的宽度。
+
+标题、按钮这类短文字，用 `phrases(text)` 切成不宜拆开的小段，段间放 `<wbr>` 并写上 `word-break: keep-all`，浏览器就只在词与词之间折行。
+
+## 哪些段落不接管
+
+这些段落保持浏览器原来的排法，`inspect` 会给出原因：
+
+| 原因              | 说明                                 |
+| ----------------- | ------------------------------------ |
+| `block-child`     | 里面还有块级元素                     |
+| `white-space`     | 写了保留空白                         |
+| `direction`       | 竖排，或者从右往左                   |
+| `display`         | 不是普通的块，例如弹性容器           |
+| `float`           | 浮动夹在段落中间，或者旁边窄得放不下 |
+| `narrow`、`empty` | 没有宽度，或没有内容                 |
+| `mismatch`        | 写回以后怎么都对不齐，已经还原       |
+| `stylesheet`      | `paizi/style.css` 没有加载           |
+| `taken`           | 已经由页面里另一个排版器接管         |
+
+段首的浮动、旁边别的浮动都能绕着排，包括浮动的图片晚到。首字下沉请用浮动的元素来做；用 CSS 的 `::first-letter` 改字号的段落接管不了，`inspect` 会报 `mismatch`。
+
+## 页面自己会变的时候
+
+- **React、Vue 之类的框架可以照常改内容。** 等组件挂载、水合完成以后再调用 `watch`。框架手里的文字节点一直在原处，改写、删除、在旁边插入都不会出错，改完在画出来之前就重新排好。
+- **正在选字、打字的段落先不动**，等选区或光标离开再排。
+- **排版会拆开文字节点。** 指着它们的 `Range` 会失效，批注、高亮要等排完再建。
+- **只改样式、宽高又没有变**的时候察觉不到，自己调一次 `typeset`。
+- **存 `innerHTML`、给页面拍快照之前先停止或 `reset`**，例如 Turbo 的 `turbo:before-cache`，否则存下来的是断好行的样子。已经存下来的，再次接管时会先清干净。
+- **影子树里要另外放一份 `style.css`。** `watch` 只能跟踪当前窗口的文档，iframe 里的内容要在它自己的脚本里调用。
+- **行尾的西文标点和连字符会伸出版心一点**，不到四分之一个字宽。滚动容器的右侧要留一点内边距，不然会冒出横向滚动条。
+
+## 字体
+
+- 标点收多少看字面。大陆的字体把点号画在左下，右半边是空白，可以收；台湾、香港的字体画在正中，日文字体的冒号、问号也是，收了会压字，认出来就不收。
+- 弯引号与破折号在多数中文字体里默认是西文宽度，排字会打开字体的 `fwid` 特性换成全宽字形。自己裁子集时要留住这个特性。`paizi/punctuation` 导出了各类标点的名单，可以拿来核对。
+- 不必关掉 `font-kerning`，也不要给段落加 `text-spacing-trim`、`text-autospace` 之类的样式。接管期间它们会被样式表盖掉，免得重复计算。
+
+## 浏览器与打印
+
+Chrome 与 Edge 112、Firefox 125、Safari 17 起可用。打印时行宽另算，整段交还给浏览器。
