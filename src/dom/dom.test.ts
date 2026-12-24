@@ -1162,6 +1162,41 @@ describe('浏览器量宽', () => {
 		layout.forget();
 		expect(layout.centered(key)).toBe('？');
 	});
+	it('画布给的字面总有一个字宽时，画出来数像素', () => {
+		const ink: Record<string, [start: number, end: number]> = {
+			'？': [4, 12],
+			'，': [1, 6],
+			'「': [9, 17],
+		};
+		let factor = 1;
+		const drawn: { char: string; pen: number }[] = [];
+		const context = {
+			measureText: () => ({ width: 16, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 16 }),
+			scale: (value: number) => {
+				factor = value;
+			},
+			fillText: (char: string, x: number) => drawn.push({ char, pen: x * factor }),
+			getImageData: (_x: number, _y: number, width: number, height: number) => {
+				// 淡淡的一层底色不算笔画。
+				const data = new Uint8ClampedArray(width * height * 4).fill(20);
+				for (const { char, pen } of drawn) {
+					const [start, end] = ink[char] ?? [0, 0];
+					for (let x = pen + start * factor; x < pen + end * factor; x++)
+						data[(width * (height >> 1) + x) * 4 + 3] = 255;
+				}
+				return { data };
+			},
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+		const key = {
+			font: '16px serif',
+			lang: 'zh-CN',
+			kerning: 'auto',
+			caps: 'normal',
+			transform: 'none',
+		};
+		expect(browserLayout().centered(key)).toBe('？');
+	});
 	it('按页面样本挑垫字，换算大小写，认出能换全宽的标点', () => {
 		// 画布单独量数字时用了另一种字形，垫一个西文字母才和页面一致。
 		const measured: string[] = [];

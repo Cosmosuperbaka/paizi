@@ -1,6 +1,7 @@
 /**
  * 在真实浏览器里量回退率：同一批样文在一串版心宽度下逐一接管，统计没接管的段落、
- * 右缘没对齐的行、压在浮动上的字、换宽后还没重排时走样的段落，以及为了对齐重写了几次。
+ * 右缘没对齐的行、压在浮动上的字、换宽后还没重排时走样的段落，以及收紧了几处标点、
+ * 为了对齐重写了几次。
  * 用自带的字体时超出下面的限度就算失败。
  *
  *   node dev/fallback.ts [chrome firefox webkit] [--fuzz=400] [--wrap=32] [--widths=密|疏] [--out=结果.json]
@@ -116,6 +117,8 @@ interface Row {
 	covered: string[];
 	/** 换宽后还没重排时，和没动过的高矮不同的段落。 */
 	shifted: [id: string, difference: number][];
+	/** 收紧了几处标点。 */
+	squeezed: number;
 }
 const report: Record<string, unknown> = {};
 await perform(browsers, page, async (tab, name, origin) => {
@@ -182,6 +185,10 @@ await perform(browsers, page, async (tab, name, origin) => {
 					overflow: [],
 					covered: [],
 					shifted: moved,
+					squeezed: [...main.querySelectorAll<HTMLElement>('.pz-run')].filter(
+						(run) =>
+							/^\p{P}+$/u.test(run.textContent) && Number.parseFloat(run.style.letterSpacing) < 0,
+					).length,
 				};
 				for (const element of blocks) {
 					const { status, reason, error, rounds, plan } = typesetter.inspect(element);
@@ -207,11 +214,11 @@ await perform(browsers, page, async (tab, name, origin) => {
 		overflow = count((row) => row.overflow),
 		covered = count((row) => row.covered),
 		shifted = count((row) => row.shifted),
-		rounds = result.rows.reduce((sum, row) => sum + row.rounds, 0);
+		sum = (key: 'rounds' | 'squeezed') => result.rows.reduce((total, row) => total + row[key], 0);
 	console.log(
 		`${name}：共 ${total} 段次，未接管 ${skipped}（${((skipped / total) * 100).toFixed(3)}%），` +
 			`右缘不齐 ${crooked}，放不下 ${overflow}，压在浮动上 ${covered}，` +
-			`过期时走样 ${shifted}，重写 ${rounds} 次，` +
+			`过期时走样 ${shifted}，收紧标点 ${sum('squeezed')} 处，重写 ${sum('rounds')} 次，` +
 			`还原${result.restored ? '一致' : '不一致'}，用时 ${result.ms.toFixed(0)} ms`,
 	);
 	const reasons = new Map(result.rows.flatMap((row) => row.skipped));
@@ -242,6 +249,8 @@ await perform(browsers, page, async (tab, name, origin) => {
 	if (
 		crooked + overflow + covered ||
 		!result.restored ||
+		// 平均一段收不到一处，就是没认出标点哪一侧是空白。
+		sum('squeezed') < total ||
 		skipped / total > unmanaged ||
 		shifted / total > (strayed[name] ?? 0)
 	)

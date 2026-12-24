@@ -85,6 +85,48 @@ function transformed(text: string, transform: string, lang: string) {
 	return text;
 }
 
+/** 一个标点的字面在字宽里从哪里到哪里。 */
+interface Ink {
+	char: string;
+	width: number;
+	start: number;
+	end: number;
+}
+function choose(context: CanvasRenderingContext2D, key: FontKey) {
+	context.font = key.font;
+	context.fontKerning = key.kerning as CanvasFontKerning;
+	context.fontVariantCaps = key.caps as CanvasFontVariantCaps;
+	(context as CanvasRenderingContext2D & { lang?: string }).lang = key.lang;
+}
+/** 画出来数像素。每个标点占两格宽，画在中间，伸出字宽的笔画才不会混进旁边那个。 */
+function painted(key: FontKey, inks: readonly Ink[]): Ink[] {
+	const cell = 32,
+		board = document.createElement('canvas');
+	board.width = cell * 2 * inks.length;
+	board.height = cell * 2;
+	const context = board.getContext('2d', { willReadFrequently: true });
+	if (!context) return [];
+	choose(context, key);
+	const size = Math.max(...inks.map(({ width }) => width)),
+		scale = cell / size;
+	context.scale(scale, scale);
+	for (const [i, { char }] of inks.entries())
+		context.fillText(char, (i * 2 + 0.5) * size, size * 1.4);
+	const { data } = context.getImageData(0, 0, board.width, board.height);
+	return inks.map((ink, i) => {
+		let start = Infinity,
+			end = -Infinity;
+		for (let y = 0; y < board.height; y++)
+			for (let x = 0; x < cell * 2; x++)
+				if ((data[(y * board.width + i * cell * 2 + x) * 4 + 3] ?? 0) > 127) {
+					start = Math.min(start, x);
+					end = Math.max(end, x + 1);
+				}
+		// 什么都没画出来的，两头相抵得 NaN，不会算成居中。
+		return { ...ink, start: (start - cell / 2) / scale, end: (end - cell / 2) / scale };
+	});
+}
+
 function mark(name: string) {
 	const span = document.createElement('span');
 	span.className = name;
@@ -107,10 +149,7 @@ export function browserLayout(): Layout {
 		// 改字体条件比量宽本身慢得多，和上次相同就不动。
 		if (canvas && key !== current) {
 			current = key;
-			canvas.font = key.font;
-			canvas.fontKerning = key.kerning as CanvasFontKerning;
-			canvas.fontVariantCaps = key.caps as CanvasFontVariantCaps;
-			(canvas as CanvasRenderingContext2D & { lang?: string }).lang = key.lang;
+			choose(canvas, key);
 		}
 		return canvas?.measureText(text);
 	}
@@ -120,13 +159,17 @@ export function browserLayout(): Layout {
 		const id = Object.values(key).join(' / ');
 		let result = inks.get(id);
 		if (result === undefined) {
-			result = [...sided]
-				.filter((char) => {
-					const ink = metrics(key, char);
-					if (!ink) return false;
-					const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: right } = ink;
-					return Math.abs(width - right + left) < width * 0.2;
-				})
+			const measured = [...sided].flatMap((char): Ink[] => {
+				const ink = metrics(key, char);
+				if (!ink) return [];
+				const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: end } = ink;
+				return [{ char, width, start: -left, end }];
+			});
+			// WebKit 给的字面从不窄于字宽，看不出空白在哪边。
+			const blind = measured.every(({ width, start, end }) => start <= 0 && end >= width);
+			result = (blind ? painted(key, measured) : measured)
+				.filter(({ width, start, end }) => Math.abs(width - end - start) < width * 0.2)
+				.map(({ char }) => char)
 				.join('');
 			inks.set(id, result);
 		}
