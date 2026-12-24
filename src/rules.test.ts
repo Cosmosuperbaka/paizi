@@ -181,6 +181,22 @@ describe('字素与量宽', () => {
 		const broken = lay(words, 50, { parameters });
 		expect(broken.lines.map((line) => line.natural)).toEqual([45, 35].map(near));
 	});
+	it('断词处量到那里的前缀，两行各是自己的宽度', () => {
+		// 整词比各字母加起来窄 3，前半截只窄 1，后半截一点不窄。
+		const narrow: Record<string, number> = { typography: 3, ty: 1 };
+		const kerned = {
+			id: '断词',
+			measure: (value: string, size: number) => width(value, size) - (narrow[value] ?? 0),
+		};
+		const naturals = (width: number) =>
+			lay([text('typography', { font: kerned })], width, {
+				hyphenate: () => [2],
+				parameters: { protrusion: 0 },
+			}).lines.map((line) => line.natural);
+		expect(naturals(1000)).toEqual([near(47)]);
+		// 前一行连同补的连字符。
+		expect(naturals(45)).toEqual([9 + 5, 40].map(near));
+	});
 	it('页面自带的字距与词距算进宽度', () => {
 		expect(lay([text('甲乙 ab', { tracking: 1, spacing: 2 })]).lines[0]!.natural).toBeCloseTo(
 			// 中西之间的空格换成固定间距，不带词距。

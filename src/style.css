@@ -35,6 +35,8 @@
 		white-space: pre;
 	}
 	.pz-hyphen::before {
+		/* 引擎单独量连字符。Firefox 会把它和前面的字母一起塑形，两者之间多出一份字偶。 */
+		font-kerning: none;
 		content: "-\A";
 		/* biome-ignore lint/suspicious/noDuplicateProperties: 不认识替代文字写法的浏览器退回上一行 */
 		content: "-\A" / "";

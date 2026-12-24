@@ -181,7 +181,7 @@ function quotes(a: Section, distance: (from: number, to: number) => number) {
 	}
 }
 /** 不补连字符就能断开的西文接缝，两侧分别量宽。 */
-const splits = new Set(['分隔符', '大小写交界']);
+const splits = new Set(['分隔符', '大小写交界', '断词']);
 export function joined(a: Section, i: number) {
 	return (
 		i > 0 &&
