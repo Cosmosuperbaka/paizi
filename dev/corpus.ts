@@ -153,6 +153,16 @@ export const curated: Sample[] = [
 		html: 'Set <code>hyphens: auto</code> and the browser will use its own dictionary; whether that dictionary exists depends on the platform. In practice, <em>every</em> engine disagrees about <a href="#">where a word may be divided</a>, and none of them tells you why.',
 	},
 	{
+		id: 'english-ligatures',
+		lang: 'en',
+		html: 'The first officer filed the affidavit on the fifth floor, where the staff offered five conflicting definitions of the word “efficient”. The final figures were difficult to verify; a baffled clerk shuffled the files, <em>sniffed</em>, and found that the office had simply stuffed every unfinished form into the same coffin of a cabinet.',
+	},
+	{
+		id: 'english-long-words',
+		lang: 'en',
+		html: 'Typographical conventions accumulate gradually. Compositors experimented with justification, hyphenation and letterspacing for centuries before anybody attempted a mathematical description, and considerable disagreement remains concerning acceptable compromises between consistency, readability and unnecessary interruptions.',
+	},
+	{
 		id: 'japanese',
 		lang: 'ja',
 		html: '吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。',

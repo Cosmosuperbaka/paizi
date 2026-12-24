@@ -54,6 +54,7 @@ const marked = plain.slice(0, 10).map(({ html, ...rest }, i) => ({
 	html: html.replace(/\p{Script=Han}{2}/u, '<a href="#">$&</a>'),
 }));
 const samples = [...written, ...capped, ...styled, ...marked];
+const english = samples.filter(({ id }) => id.startsWith('english'));
 // 文字绕着浮动排：靠左、靠右、两边都有、嵌在上一段里，长短不一，常常在段落中间结束。
 const heights = [1.3, 3.7, 6.2, 11.4, 2];
 const wrapped = Array.from({ length: Number(values.wrap) }, (_, i) => {
@@ -112,6 +113,8 @@ const strayed: Record<string, number> = {
 	firefox: 0.01,
 	webkit: 0.006,
 };
+/** 英文写第一遍就该对齐：字偶、连字与断词处都量得准。重写太多说明哪一样没算进去。 */
+const guessed = 0.05;
 const failures: string[] = [];
 
 interface Row {
@@ -128,6 +131,8 @@ interface Row {
 	shifted: [id: string, difference: number][];
 	/** 收紧了几处标点。 */
 	squeezed: number;
+	/** 写过不止一遍才对齐的英文段落。 */
+	retried: string[];
 }
 const report: Record<string, unknown> = {};
 await perform(browsers, page, async (tab, name, origin) => {
@@ -135,9 +140,9 @@ await perform(browsers, page, async (tab, name, origin) => {
 	const result: { ms: number; rows: Row[]; restored: boolean } = await tab.evaluate(
 		async (widths: number[]) => {
 			const url = '/engine.js';
-			const { createTypesetter } = await import(url);
+			const { createHyphenator, createTypesetter, enUS } = await import(url);
 			await document.fonts.ready;
-			const typesetter = createTypesetter();
+			const typesetter = createTypesetter({ hyphenate: createHyphenator(enUS) });
 			const main = document.querySelector('main') as HTMLElement;
 			const blocks = [...document.querySelectorAll<HTMLElement>('main p')];
 			/** 段落里有没有字压在同一节的浮动上。 */
@@ -194,6 +199,7 @@ await perform(browsers, page, async (tab, name, origin) => {
 					overflow: [],
 					covered: [],
 					shifted: moved,
+					retried: [],
 					squeezed: [...main.querySelectorAll<HTMLElement>('.pz-run')].filter(
 						(run) =>
 							/^\p{P}+$/u.test(run.textContent) && Number.parseFloat(run.style.letterSpacing) < 0,
@@ -203,6 +209,7 @@ await perform(browsers, page, async (tab, name, origin) => {
 					const { status, reason, error, rounds, plan } = typesetter.inspect(element);
 					if (status !== 'set') row.skipped.push([element.id, reason]);
 					row.rounds += rounds ?? 0;
+					if (rounds && element.id.startsWith('english')) row.retried.push(element.id);
 					if (error > 0.3) row.crooked.push([element.id, error]);
 					if (plan?.lines.some((line: { overflow: number }) => line.overflow))
 						row.overflow.push(element.id);
@@ -223,11 +230,13 @@ await perform(browsers, page, async (tab, name, origin) => {
 		overflow = count((row) => row.overflow),
 		covered = count((row) => row.covered),
 		shifted = count((row) => row.shifted),
+		retried = count((row) => row.retried),
 		sum = (key: 'rounds' | 'squeezed') => result.rows.reduce((total, row) => total + row[key], 0);
 	console.log(
 		`${name}：共 ${total} 段次，未接管 ${skipped}（${((skipped / total) * 100).toFixed(3)}%），` +
 			`右缘不齐 ${crooked}，放不下 ${overflow}，压在浮动上 ${covered}，` +
-			`过期时走样 ${shifted}，收紧标点 ${sum('squeezed')} 处，重写 ${sum('rounds')} 次，` +
+			`过期时走样 ${shifted}，收紧标点 ${sum('squeezed')} 处，` +
+			`重写 ${sum('rounds')} 次，其中英文 ${retried} 段次，` +
 			`还原${result.restored ? '一致' : '不一致'}，用时 ${result.ms.toFixed(0)} ms`,
 	);
 	const reasons = new Map(result.rows.flatMap((row) => row.skipped));
@@ -261,6 +270,7 @@ await perform(browsers, page, async (tab, name, origin) => {
 		// 平均一段收不到一处，就是没认出标点哪一侧是空白。
 		sum('squeezed') < total ||
 		skipped / total > unmanaged ||
+		retried / (english.length * widths.length) > guessed ||
 		shifted / total > (strayed[name.split('@')[0] ?? ''] ?? 0)
 	)
 		failures.push(name);

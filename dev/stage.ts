@@ -51,7 +51,7 @@ export async function perform(
 	visit: (tab: Page, name: string, origin: string) => Promise<void>,
 	extra?: (url: URL, send: Send) => boolean,
 ) {
-	const engine = await bundle('./src/dom/index.ts', './src/index.ts');
+	const engine = await bundle('./src/dom/index.ts', './src/index.ts', './src/hyphens/en-us.ts');
 	const server = createServer((request, response) => {
 		const url = new URL(request.url ?? '/', 'http://localhost'),
 			path = url.pathname;
