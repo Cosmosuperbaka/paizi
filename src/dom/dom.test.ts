@@ -821,6 +821,33 @@ describe('跟踪', () => {
 });
 
 describe('浏览器量宽', () => {
+	it('量墨迹在字面的哪一边，认出画在正中的标点', () => {
+		const ink: Record<string, [left: number, right: number]> = {
+			'。': [1, 6],
+			'“': [9, 15],
+			'？': [4, 12],
+			'，': [7, 9],
+		};
+		const measureText = (text: string) => {
+			const [left, right] = ink[text] ?? [0, 5];
+			return { width: 16, actualBoundingBoxLeft: -left, actualBoundingBoxRight: right };
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ measureText } as never);
+		const key = {
+			font: '16px serif',
+			lang: 'ja',
+			kerning: 'auto',
+			caps: 'normal',
+			transform: 'none',
+		};
+		const layout = browserLayout();
+		expect([...layout.centered(key)].sort()).toEqual(['，', '？']);
+		ink['，'] = [1, 6];
+		expect(layout.centered(key)).toContain('，');
+		// 字体晚到以后重新量。
+		layout.forget();
+		expect(layout.centered(key)).toBe('？');
+	});
 	it('按页面样本挑垫字，换算大小写，认出能换全宽的标点', () => {
 		// 画布单独量数字时用了另一种字形，垫一个西文字母才和页面一致。
 		const measured: string[] = [];

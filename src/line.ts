@@ -104,10 +104,14 @@ export class Geometry {
 		this.order = [0, 1, 2, 3].sort((x, y) => this.weights[x]! - this.weights[y]!);
 		this.words();
 		const glyph = (text: string, i: number) => p.measure(text, a.style[i]!);
-		/** 占满一格的标点，字面只在半边，另半边是空白。比例宽度的没有这份空白。 */
+		/** 占满一格的标点，字面只在半边，另半边是空白。比例宽度的、画在正中的没有这份空白。 */
 		const padded = (i: number) => {
-			const size = a.style[i]?.size ?? p.em;
-			return Math.abs(a.width[i]! - (a.style[i]?.tracking ?? 0) - size) <= size * 0.02;
+			const style = a.style[i],
+				size = style?.size ?? p.em;
+			return (
+				Math.abs(a.width[i]! - (style?.tracking ?? 0) - size) <= size * 0.02 &&
+				!style?.centered?.includes(a.text[i]!)
+			);
 		};
 		for (let i = 0; i < n; i++) {
 			const k = a.kind[i]!,

@@ -1,4 +1,5 @@
 import type { FontSource } from '../model.ts';
+import { CLOSING, OPENING, PAUSE, STOP } from '../punctuation.ts';
 import { dress, hold, split } from './split.ts';
 
 /** 量宽所需的全部字体条件。画布不继承页面样式，逐项从计算样式抄过去。 */
@@ -46,6 +47,8 @@ export interface Layout {
 	font(key: FontKey): FontSource;
 	/** 字体能换成全宽字形的弯引号与破折号。 */
 	fullWidth(key: FontKey): string;
+	/** 字体画在正中的标点。 */
+	centered(key: FontKey): string;
 	/** 各段文字在页面里的实际宽度。同一节点里的几段要按先后排列，不能重叠。 */
 	textWidths(spans: readonly TextSpan[]): number[];
 	/** 浏览器自己排的第一行占到哪里，wrapped 表示后面还有别的行。 */
@@ -69,6 +72,8 @@ const strong = /[\p{L}--\p{Script=Common}]/v;
 const leads = ['', 'n\u200d', '中\u200d'];
 const samples = ['—', '0123456789'];
 const convertible = '—“”‘’';
+/** 字面通常只在半边、可以收掉另半边空白的标点。 */
+const sided = OPENING + CLOSING + PAUSE + STOP;
 
 function transformed(text: string, transform: string, lang: string) {
 	if (transform === 'uppercase') return text.toLocaleUpperCase(lang || undefined);
@@ -96,18 +101,37 @@ export function browserLayout(): Layout {
 	};
 	const fonts = new Map<string, FontSource>();
 	const shapes = new Map<string, { lead: string; fullWidth: string }>();
+	const inks = new Map<string, string>();
 	let current: FontKey | undefined;
 	let keeps: boolean | undefined;
-	function width(key: FontKey, text: string) {
-		if (!canvas) return NaN;
+	function metrics(key: FontKey, text: string) {
 		// 改字体条件比量宽本身慢得多，和上次相同就不动。
-		if (key === current) return canvas.measureText(text).width;
-		current = key;
-		canvas.font = key.font;
-		canvas.fontKerning = key.kerning as CanvasFontKerning;
-		canvas.fontVariantCaps = key.caps as CanvasFontVariantCaps;
-		(canvas as CanvasRenderingContext2D & { lang?: string }).lang = key.lang;
-		return canvas.measureText(text).width;
+		if (canvas && key !== current) {
+			current = key;
+			canvas.font = key.font;
+			canvas.fontKerning = key.kerning as CanvasFontKerning;
+			canvas.fontVariantCaps = key.caps as CanvasFontVariantCaps;
+			(canvas as CanvasRenderingContext2D & { lang?: string }).lang = key.lang;
+		}
+		return canvas?.measureText(text);
+	}
+	const width = (key: FontKey, text: string) => metrics(key, text)?.width ?? NaN;
+	/** 两侧留白相差不到两成字宽，就是画在正中。 */
+	function centered(key: FontKey) {
+		const id = Object.values(key).join(' / ');
+		let result = inks.get(id);
+		if (result === undefined) {
+			result = [...sided]
+				.filter((char) => {
+					const ink = metrics(key, char);
+					if (!ink) return false;
+					const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: right } = ink;
+					return Math.abs(width - right + left) < width * 0.2;
+				})
+				.join('');
+			inks.set(id, result);
+		}
+		return result;
 	}
 	const padded = (key: FontKey, lead: string, text: string) =>
 		width(key, lead + text) - (lead ? width(key, lead) : 0);
@@ -199,6 +223,7 @@ export function browserLayout(): Layout {
 			[...element.getClientRects()].reduce((sum, rect) => sum + rect.width, 0),
 		font,
 		fullWidth: (key) => shape(key).fullWidth,
+		centered,
 		textWidths(spans) {
 			// WebKit 只对完整的文字节点给出带小数的外框，节点里的一段会取整到整像素。
 			// 所以先逐段拆开，一起量完再接回去。
@@ -306,6 +331,9 @@ export function browserLayout(): Layout {
 			release();
 			return first.right - width;
 		},
-		forget: () => shapes.clear(),
+		forget() {
+			shapes.clear();
+			inks.clear();
+		},
 	};
 }

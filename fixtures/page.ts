@@ -243,6 +243,7 @@ export function page(options: { size?: number; drift?: (text: string) => number 
 		atomWidth: (element) => px(element.getAttribute('width') ?? ''),
 		font: ({ font }) => ({ id: font, measure: width }),
 		fullWidth: () => '“”‘’—',
+		centered: () => '',
 		textWidths: (spans) =>
 			spans.map(({ node, start, end }) =>
 				advance(node.data.slice(start, end), px(style(node.parentElement as Element).fontSize)),

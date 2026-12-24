@@ -19,6 +19,8 @@ export interface TextFragment {
 	nowrap?: number;
 	/** 字体能换成全宽字形的弯引号与破折号，中文语境里才启用，例如 `“”‘’—`。 */
 	fullWidth?: string;
+	/** 字体画在正中的标点，两侧都没有半个字的空白，不收。繁体字体的点号、日文字体的 `：？` 是这样。 */
+	centered?: string;
 	/** 行内代码：不挤标点、不加中西间距、不断词。 */
 	code?: boolean;
 }

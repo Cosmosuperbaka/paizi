@@ -275,6 +275,16 @@ describe('标点挤压', () => {
 		};
 		expect(lay([text('甲，乙，', { font: narrow })]).lines[0]!.natural).toBe(32);
 	});
+	it('画在正中的标点两侧都没有半个字的空白，一处都不收', () => {
+		const extra = { centered: '，。：？' };
+		const natural = (value: string) => lay([text(value, extra)]).lines[0]!.natural;
+		expect(natural('甲？”乙。')).toBe(50);
+		expect(natural('甲：“乙')).toBe(40);
+		// 夹注照旧收。
+		expect(natural('甲）（乙')).toBe(35);
+		expect(lay([text('甲，乙，丙。', extra)], 58).lines).toHaveLength(2);
+		expect(lay('甲，乙，丙。', 58).lines).toHaveLength(1);
+	});
 	it('带边框的元素边缘保留自己的空白', () => {
 		const boxed = lay([edge('start', 3, true), text('（甲）'), edge('end', 3, true), text('，')]);
 		expect(boxed.lines[0]!.natural).toBe(3 + 30 + 3 + 5);

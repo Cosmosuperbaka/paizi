@@ -191,6 +191,9 @@ export function readSource(
 					get fullWidth() {
 						return layout.fullWidth(key);
 					},
+					get centered() {
+						return layout.centered(key);
+					},
 				});
 				continue;
 			}
@@ -279,8 +282,8 @@ export function same(a: Source | undefined, b: Source) {
 	return a.fragments.every((piece, i) => {
 		const other = b.fragments[i] as Fragment;
 		const keys = new Set([...Object.keys(piece), ...Object.keys(other)]) as Set<keyof Fragment>;
-		// 全宽标点由字体决定，不为了比较去量它。
-		keys.delete('fullWidth' as keyof Fragment);
+		// 这两项由字体决定，不为了比较去量它。
+		for (const key of ['fullWidth', 'centered']) keys.delete(key as keyof Fragment);
 		return [...keys].every((key) => piece[key] === other[key]);
 	});
 }
