@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>排字：给网页里的中西文段落排版</title>
+		<meta name="description" content="同一段文字，左边由浏览器排，右边由排字排。可以换样文、调版心，也可以直接改字。" />
+		<link rel="icon" href="data:," />
+		<link rel="stylesheet" href="main.css" />
+		<script type="module" src="main.js"></script>
+	</head>
+	<body>
+		<header>
+			<h1>排字</h1>
+			<p id="lead">浏览器一行一行地折：放不下就换行，剩下的空余摊进这一行。排字把整段放在一起比较，挑出每行都不太松、也不太紧的断法；标点该收的收，中西之间留一道窄缝，写进页面以后再量一遍，对不齐就校正。</p>
+		</header>
+		<form id="controls">
+			<fieldset id="samples">
+				<legend>样文</legend>
+			</fieldset>
+			<label class="measure">版心<input type="range" id="measure" min="12" max="36" step="0.5" value="22" /><output for="measure"></output></label>
+			<label class="toggle"><input type="checkbox" id="marks" checked />标出每行摊掉的空余</label>
+		</form>
+		<main>
+			<section id="native">
+				<h2>浏览器</h2>
+				<p class="summary"></p>
+				<div class="sheet"><div class="text" contenteditable="plaintext-only" spellcheck="false"></div></div>
+			</section>
+			<section id="set">
+				<h2>排字</h2>
+				<p class="summary"></p>
+				<div class="sheet"><div class="text"></div></div>
+			</section>
+		</main>
+		<footer>
+			<p>浏览器那一栏的字可以直接改。行尾的短线越长，这一行里每道缝摊到的就越多；空心的是收紧的行。</p>
+		</footer>
+	</body>
+</html>

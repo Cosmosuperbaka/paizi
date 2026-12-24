@@ -1,0 +1,229 @@
+@import "../src/style.css";
+
+@font-face {
+	font-family: Song;
+	src: url("../dev/fonts/song-400.woff2");
+}
+@font-face {
+	font-family: Song;
+	font-weight: 700;
+	src: url("../dev/fonts/song-700.woff2");
+}
+@font-face {
+	font-family: Mono;
+	src: url("../dev/fonts/mono-400.woff2");
+}
+
+:root {
+	color-scheme: light dark;
+	--paper: light-dark(#faf7f0, #1c1a17);
+	--ink: light-dark(#2a251e, #e4dccd);
+	--soft: light-dark(#6d6455, #a79d8b);
+	--line: light-dark(#ddd5c5, #3a352d);
+	--red: light-dark(#b23a2b, #dd7461);
+	--measure: 22em;
+	font:
+		18px / 2 Song,
+		"Noto Serif SC",
+		"Source Han Serif SC",
+		"Songti SC",
+		SimSun,
+		serif;
+	background: var(--paper);
+	color: var(--ink);
+}
+body {
+	box-sizing: border-box;
+	max-width: 76rem;
+	margin: 0 auto;
+	padding: clamp(2rem, 7vw, 5.5rem) clamp(1.25rem, 5vw, 4rem) 4rem;
+}
+header {
+	display: grid;
+	grid-template-columns: auto minmax(0, 34em);
+	gap: 0.5rem clamp(1.5rem, 6vw, 5rem);
+	align-items: start;
+}
+h1 {
+	margin: 0;
+	font-size: clamp(2.6rem, 6vw, 4rem);
+	font-weight: 700;
+	line-height: 1.1;
+	letter-spacing: 0.08em;
+}
+#lead {
+	margin: 0;
+	color: var(--soft);
+	text-align: justify;
+}
+
+form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem 2.25rem;
+	align-items: center;
+	margin: 3rem 0 2.5rem;
+	padding: 0.9rem 0;
+	border-block: 1px solid var(--line);
+	font-size: 0.85rem;
+	line-height: 1.5;
+}
+fieldset {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.25rem;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+legend {
+	position: absolute;
+	clip-path: inset(50%);
+}
+label {
+	cursor: pointer;
+}
+fieldset label {
+	padding-block: 0.25rem;
+	border-bottom: 1px solid transparent;
+	color: var(--soft);
+	transition:
+		color 0.16s,
+		border-color 0.16s;
+}
+fieldset input {
+	position: absolute;
+	opacity: 0;
+}
+fieldset label:hover {
+	color: var(--ink);
+}
+fieldset label:has(:checked) {
+	border-color: var(--red);
+	color: var(--ink);
+}
+label:has(:focus-visible) {
+	outline: 1px solid var(--red);
+	outline-offset: 4px;
+}
+.measure {
+	display: flex;
+	gap: 0.75rem;
+	align-items: center;
+}
+output {
+	min-width: 4em;
+	color: var(--soft);
+}
+input {
+	accent-color: var(--red);
+}
+input[type="range"] {
+	inline-size: 11rem;
+	block-size: 1rem;
+	margin: 0;
+	appearance: none;
+	background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
+	cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+	inline-size: 0.6rem;
+	block-size: 1rem;
+	appearance: none;
+	background: var(--ink);
+}
+input[type="range"]::-moz-range-thumb {
+	inline-size: 0.6rem;
+	block-size: 1rem;
+	border: 0;
+	border-radius: 0;
+	background: var(--ink);
+}
+.toggle {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+}
+.toggle input {
+	margin: 0;
+}
+
+main {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 3rem clamp(2rem, 6vw, 5rem);
+}
+section {
+	max-width: 100%;
+}
+h2 {
+	margin: 0;
+	font-size: 1rem;
+	font-weight: 700;
+	line-height: 1.5;
+}
+#set h2 {
+	color: var(--red);
+}
+.summary {
+	min-height: 1.5rem;
+	margin: 0 0 1.25rem;
+	color: var(--soft);
+	font-size: 0.8rem;
+	line-height: 1.5rem;
+}
+.sheet {
+	position: relative;
+	padding-inline-end: 4.5rem;
+}
+.text {
+	display: flow-root;
+	inline-size: var(--measure);
+	max-inline-size: 100%;
+	/* 可编辑区域默认保留空白，和右边的条件就不一样了。 */
+	white-space: normal;
+	outline: 0;
+}
+.text p {
+	margin: 0;
+	text-align: justify;
+	text-indent: 2em;
+}
+.text code {
+	font:
+		0.9em Mono,
+		monospace;
+}
+figure {
+	float: left;
+	width: 7em;
+	height: 7.6em;
+	margin: 0.5em 1.2em 0.4em 0;
+	background: linear-gradient(170deg, #c9d2cf, #8fa3a2 55%, #56696b);
+}
+.mark {
+	position: absolute;
+	left: calc(min(var(--measure), 100% - 4.5rem) + 0.75rem);
+	block-size: 3px;
+	translate: 0 -50%;
+	background: var(--red);
+}
+.mark.tight {
+	box-sizing: border-box;
+	border: 1px solid var(--red);
+	background: none;
+}
+footer {
+	margin-top: 2.5rem;
+	color: var(--soft);
+	font-size: 0.8rem;
+}
+
+@media (max-width: 640px) {
+	header {
+		grid-template-columns: 1fr;
+	}
+	:root {
+		font-size: 17px;
+	}
+}
