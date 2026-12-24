@@ -20,6 +20,12 @@
 	],
 	"license": "MIT",
 	"author": "Cosmosuperbaka",
+	"homepage": "https://github.com/Cosmosuperbaka/paizi#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Cosmosuperbaka/paizi.git"
+	},
+	"bugs": "https://github.com/Cosmosuperbaka/paizi/issues",
 	"type": "module",
 	"sideEffects": [
 		"*.css"
