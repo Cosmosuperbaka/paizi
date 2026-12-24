@@ -112,7 +112,7 @@ createTypesetter({ hyphenate: createHyphenator(enUS) });
 
 ```sh
 pnpm install
-pnpm demo        # 演示页：换样文、拖版心、直接改字
+pnpm demo        # 演示页：换样文、拖版心、直接改字，还能盲选出自己的参数
 pnpm verify      # 静态检查、类型、测试，再按使用者的样子检查打好的包
 pnpm browsers    # 在真实浏览器里核对，要先装 Playwright 的 Firefox 与 WebKit
 ```

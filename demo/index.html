@@ -22,19 +22,46 @@
 			<label class="toggle"><input type="checkbox" id="marks" checked />标出每行摊掉的空余</label>
 		</form>
 		<main>
-			<section id="native">
-				<h2>浏览器</h2>
-				<p class="summary"></p>
-				<div class="sheet"><div class="text" contenteditable="plaintext-only" spellcheck="false"></div></div>
-			</section>
-			<section id="set">
-				<h2>排字</h2>
-				<p class="summary"></p>
-				<div class="sheet"><div class="text"></div></div>
+			<div id="compare">
+				<section id="native">
+					<h2>浏览器</h2>
+					<p class="summary"></p>
+					<div class="sheet"><div class="text" contenteditable="plaintext-only" spellcheck="false"></div></div>
+				</section>
+				<section id="set">
+					<h2>排字</h2>
+					<p class="summary"></p>
+					<div class="sheet"><div class="text"></div></div>
+				</section>
+			</div>
+			<p class="note">浏览器那一栏的字可以直接改。行尾的短线越长，这一行里每道缝摊到的就越多；空心的是收紧的行。</p>
+			<section id="choose" aria-labelledby="choose-title">
+				<h2 id="choose-title">盲选</h2>
+				<div class="intro">
+					<p>哪种排法顺眼，没有标准答案。每次给你同一段话的两种排法，不说各是怎么排的，挑看着舒服的那一种；十来次以后，写成一份你自己的参数。</p>
+					<button type="button" class="start">开始</button>
+				</div>
+				<div class="round" tabindex="-1" hidden>
+					<div class="where"><span class="count" role="status"></span><progress aria-label="进度"></progress></div>
+					<div class="pair"></div>
+					<div class="picks">
+						<button type="button" class="first">甲顺眼</button>
+						<button type="button" class="neither">差不多</button>
+						<button type="button" class="second">乙顺眼</button>
+					</div>
+				</div>
+				<div class="result" hidden>
+					<p class="verdict" tabindex="-1"></p>
+					<dl class="leanings"></dl>
+					<pre><code class="snippet"></code></pre>
+					<div class="picks">
+						<button type="button" class="copy">复制</button>
+						<button type="button" class="apply">用到上面的对照</button>
+						<button type="button" class="start">再来一遍</button>
+					</div>
+				</div>
+				<div class="rehearsal" aria-hidden="true"></div>
 			</section>
 		</main>
-		<footer>
-			<p>浏览器那一栏的字可以直接改。行尾的短线越长，这一行里每道缝摊到的就越多；空心的是收紧的行。</p>
-		</footer>
 	</body>
 </html>

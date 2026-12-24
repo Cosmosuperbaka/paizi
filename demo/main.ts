@@ -1,6 +1,8 @@
 import { createTypesetter } from '../src/dom/index.ts';
 import { enUS } from '../src/hyphens/en-us.ts';
-import { createHyphenator } from '../src/index.ts';
+import { createHyphenator, type ParameterOverrides } from '../src/index.ts';
+import { mountChoose } from './choose.ts';
+import { find } from './find.ts';
 
 const samples: Record<string, string> = {
 	中西混排: `<p>我们用 Python 写了一个脚本，每隔 15 分钟从 River API 拉一次数据，存进 SQLite，再由 Astro 在构建时读出来。整个流程跑在一台 2 核 4GB 的小机器上，CPU 占用不到 3%，一个月的流量大约 1.2TB。</p><p>把 <code>text-align: justify</code> 写上以后，浏览器只会把放不下的词整个挪到下一行，这一行剩多少就摊多少。遇到 <code>internationalization</code> 这样的长词，前一行的字就散开了。</p>`,
@@ -9,16 +11,12 @@ const samples: Record<string, string> = {
 	绕排: `<figure></figure><p>船在码头停了不到十分钟。搬货的人把木箱一只一只递上岸，箱子上用粉笔写着“小心轻放”，字迹被雨水冲得只剩一半。最后一箱是灯泡，两个人抬着走，谁都没有说话。</p><p>第二天水退了，栏杆上留下一道清清楚楚的线。我们拿卷尺去量，比前一年高了三十五厘米。她把数字记在本子上，又在旁边画了一盏很小的灯。</p>`,
 };
 
-const find = <T extends Element>(selector: string, root: ParentNode = document) => {
-	const element = root.querySelector<T>(selector);
-	if (!element) throw new Error(`页面上没有 ${selector}`);
-	return element;
-};
 const measure = find<HTMLInputElement>('#measure'),
 	marks = find<HTMLInputElement>('#marks'),
-	native = find<HTMLElement>('#native .text'),
-	set = find<HTMLElement>('#set .text');
-const typesetter = createTypesetter({ hyphenate: createHyphenator(enUS) });
+	native = find('#native .text'),
+	set = find('#set .text');
+const hyphenate = createHyphenator(enUS);
+let typesetter = createTypesetter({ hyphenate });
 
 /** 一行：离版心上沿多远，多出或缺了多少字的宽度。段落的末行不摊，不记。 */
 interface Row {
@@ -88,8 +86,8 @@ function report(text: HTMLElement, rows: readonly Row[], paragraphs: number) {
 		? `${rows.length + paragraphs} 行，最松的一行摊掉 ${Math.max(...spares).toFixed(1)} 字，平均 ${(total / rows.length).toFixed(1)} 字`
 		: '';
 }
+const paragraphs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('p')];
 function refresh() {
-	const paragraphs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('p')];
 	typesetter.reset(paragraphs(set));
 	set.innerHTML = native.innerHTML;
 	typesetter.typeset(paragraphs(set));
@@ -98,6 +96,14 @@ function refresh() {
 		[set, setRows],
 	] as const)
 		report(root, paragraphs(root).flatMap(rows), paragraphs(root).length);
+}
+/** 换一份参数，右边那一栏照它重排。 */
+function restyle(parameters: ParameterOverrides) {
+	typesetter.reset(paragraphs(set));
+	typesetter = createTypesetter({ hyphenate, parameters });
+	refresh();
+	find('#set h2').textContent = '排字，照你的参数';
+	find('#compare').scrollIntoView({ block: 'nearest' });
 }
 function resize() {
 	document.documentElement.style.setProperty('--measure', `${measure.value}em`);
@@ -129,4 +135,5 @@ await Promise.all(
 	['400 18px Song', '700 18px Song', '16px Mono'].map((font) => document.fonts.load(font, '风a')),
 );
 resize();
-typesetter.watch(document, '#lead');
+createTypesetter({ hyphenate }).watch(document, '#lead, #choose .intro p');
+mountChoose(find('#choose'), hyphenate, restyle);
