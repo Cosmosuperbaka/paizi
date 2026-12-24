@@ -307,13 +307,20 @@ export class Geometry {
 	/** 断点从小到大。整段放不进最窄一行的词才逐字素开放。 */
 	points(narrowest: number) {
 		const points = [0],
-			n = this.a.text.length;
+			n = this.a.text.length,
+			goal: Goal = { mode: 'justify', target: 0, indent: 0 },
+			out = new Evaluation();
+		/** 下界把行首收不掉的间距也算成能收，只用来粗筛，放不放得下以真排一行为准。 */
+		const fits = (s: number, e: number) => {
+			if (this.least(s, e) <= narrowest - this.p.em) return true;
+			evaluate(this, s, e, narrowest, goal, out);
+			return !out.overflow;
+		};
 		let last = 0;
 		for (let i = 1; i <= n; i++) {
 			if (this.legal[i] !== LEGAL) continue;
-			if (this.least(last, i) > narrowest) {
+			if (!fits(last, i))
 				for (let j = last + 1; j < i; j++) if (this.legal[j] === EMERGENCY) points.push(j);
-			}
 			points.push(i);
 			last = i;
 		}

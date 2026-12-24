@@ -393,6 +393,11 @@ describe('断行的取舍', () => {
 		expect(plan.lines.some((line) => line.rules.includes('紧急拆词'))).toBe(true);
 		expect(rows(lay('看看 river 词', 40)).join('|')).not.toMatch(/riv\|/u);
 	});
+	it('只差一点点放不下的长词也拆，不让它冒出去', () => {
+		for (let widths = 30; widths < 90; widths += 0.25)
+			for (const { overflow } of lay('甲乙 abcdefghijkl，丙 mnopqrst 丁', widths).lines)
+				expect(overflow, `行宽 ${widths}`).toBe(0);
+	});
 	it('拆不开的内容照实记超宽，其余行不受影响', () => {
 		const plan = lay([text('甲乙'), atom(80), text('丙丁')], 40);
 		expect(plan.lines.map((line) => line.overflow)).toEqual([0, 40, 0]);
