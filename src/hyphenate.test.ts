@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest';
+import { createHyphenator } from './hyphenate.ts';
+import { enUS } from './hyphens/en-us.ts';
+
+const split = (word: string, options = {}) => {
+	const points = createHyphenator(enUS, options)(word);
+	return [0, ...points].map((start, i) => word.slice(start, points[i] ?? word.length)).join('-');
+};
+
+it('美式英语模式给出词典里的断点，大小写不影响结果', () => {
+	expect(split('hyphenation')).toBe('hy-phen-ation');
+	expect(split('typography')).toBe('ty-pog-ra-phy');
+	expect(split('algorithm')).toBe('al-go-rithm');
+	expect(split('Concatenation')).toBe('Con-cate-na-tion');
+});
+it('例外词优先于模式，没有连字符的例外词不断', () => {
+	expect(split('declination')).toBe('dec-li-na-tion');
+	expect(split('projects')).toBe('projects');
+	const own = createHyphenator({ patterns: 'a1b', exceptions: 'xa-by' }, { min: 1 });
+	expect(own('xaby')).toEqual([2]);
+	expect(own('zzabzzz')).toEqual([3]);
+});
+it('短词不断，两端留足字母', () => {
+	expect(split('river')).toBe('river');
+	expect(split('river', { min: 5 })).toBe('river');
+	expect(split('table', { min: 5 })).toBe('ta-ble');
+	expect(split('hyphenation', { left: 3 })).toBe('hyphen-ation');
+	expect(split('typography', { right: 4 })).toBe('ty-pog-raphy');
+});
+it('模式取最大的数字，偶数压住奇数', () => {
+	const own = createHyphenator({ patterns: 'b1c b2cd .a1b' }, { left: 1, right: 1, min: 1 });
+	expect(own('abce')).toEqual([1, 2]);
+	expect(own('abcd')).toEqual([1]);
+});
