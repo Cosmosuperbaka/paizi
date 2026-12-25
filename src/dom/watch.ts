@@ -18,8 +18,8 @@ interface Engine {
 	resized(element: HTMLElement): boolean;
 	/** 旁边的浮动和排的时候不一样了的段落。float 是刚出现或刚变了大小的浮动。 */
 	moved(elements: Iterable<HTMLElement>, float?: Element): HTMLElement[];
-	/** 按这些字体量过的字宽全部作废。这些段落里有用到它们的，就返回 true。 */
-	forget(elements: Iterable<HTMLElement>, families: readonly string[]): boolean;
+	/** 按这些字体量过的字宽全部作废，返回里面有字要用它们画的段落。 */
+	forget(elements: Iterable<HTMLElement>, faces: readonly FontFace[]): HTMLElement[];
 }
 const own = '.pz-run,.pz-break,.pz-pin,.pz-rows';
 /**
@@ -311,16 +311,18 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 	function arrivals() {
 		const fresh = [...fonts].filter((face) => face.status === 'loaded' && !arrived.has(face));
 		for (const face of fresh) arrived.add(face);
-		return fresh.map(({ family }) => family.replace(/^["']|["']$/gu, ''));
+		return fresh;
 	}
-	/** 正文字体晚到时，先前按回退字体量的宽度全部作废；公式的字体晚到，只重排变了宽的段落。 */
+	/** 字体晚到：有字要用它画的段落按新的字宽重排；公式的字体晚到，重排变了宽的段落。 */
 	function refresh() {
-		const families = arrivals();
-		if (!families.length) return;
-		const all = engine.forget(managed.keys(), families);
-		const changed = [...managed.keys()].filter((element) => all || engine.resized(element));
+		const faces = arrivals();
+		if (!faces.length) return;
+		const late = new Set(engine.forget(managed.keys(), faces));
+		const changed = [...managed.keys()].filter(
+			(element) => late.has(element) || engine.resized(element),
+		);
 		changed.forEach(expire);
-		if (!all) prompt(changed);
+		prompt(changed);
 		schedule();
 	}
 	root.querySelectorAll<HTMLElement>(selector).forEach(add);

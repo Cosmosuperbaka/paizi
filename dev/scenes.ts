@@ -1,7 +1,7 @@
 /**
  * 在真实浏览器里走一遍页面自己会变的情形：旁边浮动的图片晚到、段内的图片晚到、展开与收起、
- * 改字号、换宽、字体晚到。每一步都核对没有字压在图上、没有行冒出版心，该重排的重排了，不该动的
- * 没动，页面也没有冒出报错，排好以后也不再每帧空转。
+ * 改字号、换宽、字体晚到、用到字体的另一份。每一步都核对没有字压在图上、没有行冒出版心，该重排
+ * 的重排了，不该动的没动，页面也没有冒出报错，排好以后也不再每帧空转。
  *
  *   node dev/scenes.ts [chrome firefox webkit] [--shot=目录]
  */
@@ -241,7 +241,28 @@ await perform(
 			document.querySelector('main')?.append(element);
 		});
 		for (const release of held.splice(0)) release();
-		assert(redone(await step('字体到了')).includes('late'), name);
+		assert.deepEqual(redone(await step('字体到了')), ['late'], name);
+		// 中文网页字体拆成许多份，用到哪份才下载哪份。后来的一份到了，别的段落不该跟着动。
+		const parted = await step('加一段，用到字体的另一份', () => {
+			const element = document.createElement('p');
+			element.id = 'part';
+			const style = document.createElement('style');
+			style.textContent =
+				'@font-face{font-family:"Song";src:url(/fonts/song-400.woff2?part);unicode-range:U+7BC7}';
+			document.head.append(style);
+			element.textContent =
+				'这一篇写在后面，里面有个字要用字体的另一份来画，前面几段都没有用到它。';
+			document.querySelector('main')?.append(element);
+		});
+		assert.deepEqual(redone(parted), ['part'], name);
+		assert(
+			await tab.evaluate(() =>
+				[...document.fonts].some(
+					({ unicodeRange, status }) => /^U\+7bc7$/iu.test(unicodeRange) && status === 'loaded',
+				),
+			),
+			`${name}：字体的另一份没有载入`,
+		);
 		assert.deepEqual(
 			await tab.evaluate(() => (window as unknown as { errors: string[] }).errors),
 			[],

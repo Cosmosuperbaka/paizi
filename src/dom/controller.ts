@@ -128,6 +128,21 @@ function occupied(element: HTMLElement, touched: boolean) {
 const byPosition = (a: { element: Element }, b: { element: Element }) =>
 	a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 
+/**
+ * 一个字体管哪些字。中文网页字体常按 unicode-range 拆成上百份，用到哪份才下载哪份，后来的一份
+ * 到了，没有字要它画的段落不必跟着重排。
+ */
+function coverage({ family, unicodeRange }: FontFace) {
+	const name = family.replace(/^["']|["']$/gu, '').toLowerCase();
+	const ranges = [...unicodeRange.matchAll(/U\+([\da-f]+)(?:-([\da-f]+))?/giu)].map(
+		([, from, to = from]) => `\\u{${from}}-\\u{${to}}`,
+	);
+	return {
+		used: (id: string) => id.toLowerCase().includes(name),
+		chars: new RegExp(`[${ranges.join('')}]`, 'u'),
+	};
+}
+
 export function controller(options: TypesetterOptions, layout: Layout): Typesetter {
 	let measureCache: MeasureCache = new Map();
 	/** 已经按真实版面复核过的字宽。 */
@@ -656,19 +671,23 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 						},
 					);
 				},
-				forget(elements, families) {
-					const late = (id: string) => families.some((family) => id.includes(family));
+				forget(elements, faces) {
+					const late = faces.map(coverage);
 					// 几处跟踪会各来问一次，丢过的不必再丢。
-					if ([...measureCache.keys()].some(late)) {
+					if ([...measureCache.keys()].some((id) => late.some(({ used }) => used(id)))) {
 						measureCache = new Map();
 						verified = new Set();
 						layout.forget();
 						epoch++;
 					}
-					return [...elements].some((element) =>
+					return [...elements].filter((element) =>
 						states
 							.get(element)
-							?.source?.fragments.some((item) => item.kind === 'text' && late(item.font.id)),
+							?.source?.fragments.some(
+								(item) =>
+									item.kind === 'text' &&
+									late.some(({ used, chars }) => used(item.font.id) && chars.test(item.text)),
+							),
 					);
 				},
 			}),

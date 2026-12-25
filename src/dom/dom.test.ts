@@ -693,7 +693,7 @@ function observers() {
 		idles.push(() => run({ didTimeout: true, timeRemaining: () => 10 }))) as never;
 	window.cancelIdleCallback = () => undefined;
 	const fonts = Object.assign(new EventTarget(), {
-		faces: [] as { family: string; status: string }[],
+		faces: [] as { family: string; status: string; unicodeRange: string }[],
 		status: 'loaded',
 		ready: Promise.resolve(),
 		*[Symbol.iterator]() {
@@ -720,13 +720,14 @@ function observers() {
 		},
 		size: (target: Element, width: number, height: number) =>
 			callbacks.resize?.([{ target, contentRect: { width, height } }]),
-		load(...families: string[]) {
-			fonts.faces.push(...families.map((family) => ({ family, status: 'loaded' })));
+		/** 到了一个字体，unicodeRange 是它管哪些字。不给字体就只是又通知一遍。 */
+		load(family?: string, unicodeRange = 'U+0-10FFFF') {
+			if (family) fonts.faces.push({ family, status: 'loaded', unicodeRange });
 			fonts.dispatchEvent(new Event('loadingdone'));
 		},
 		/** 像 Safari 那样，字体到了不发通知，只兑现 ready。先调用一次开始加载，返回的函数让它到齐。 */
 		silent(family: string) {
-			const face = { family, status: 'loading' };
+			const face = { family, status: 'loading', unicodeRange: 'U+0-10FFFF' };
 			fonts.faces.push(face);
 			fonts.status = 'loading';
 			let done = () => {};
@@ -1244,24 +1245,27 @@ describe('跟踪', () => {
 		expect(tidy()).toBe(true);
 		stop();
 	});
-	it('用到的字体晚到才重排，无关的字体不理会', () => {
+	it('字体晚到，只重排有字要用它画的段落', () => {
 		const events = observers(),
 			{ engine } = setup();
-		const element = paragraph();
-		place(element, 100);
+		const [han, latin] = [paragraph(), paragraph('Lights come on along the river, one by one.')];
+		place(han, 100);
+		place(latin, 100);
 		events.load('Song');
 		const stop = engine.watch(document, 'p');
-		events.show(element);
-		events.frame();
-		// 一开始就在的不算晚到。
-		events.load('Icons');
-		expect(element.dataset.pz).toBe('set');
-		events.load('"Song"');
-		expect(element.dataset.pz).toBe('stale');
-		events.frame();
-		// 同一个字体只算一次。
-		events.load('Icons');
-		expect(element.dataset.pz).toBe('set');
+		/** 重排过哪几段。 */
+		const redone = (...args: Parameters<typeof events.load>) => {
+			const before = [han, latin].map((element) => engine.inspect(element)?.plan);
+			events.load(...args);
+			expect([han, latin].map((element) => element.dataset.pz)).toEqual(['set', 'set']);
+			return [han, latin].map((element, i) => engine.inspect(element)?.plan !== before[i]);
+		};
+		expect(redone('Icons')).toEqual([false, false]);
+		expect(redone('"song"')).toEqual([true, true]);
+		expect(redone()).toEqual([false, false]);
+		expect(redone('Song', 'U+0-FF, U+131')).toEqual([false, true]);
+		expect(redone('Song', 'U+3000-303f, U+98ce')).toEqual([true, false]);
+		expect(redone('Song', 'U+7BC7')).toEqual([false, false]);
 		stop();
 	});
 	it('字体到了却不发通知，等它说到齐了照样重排', async () => {
@@ -1271,11 +1275,11 @@ describe('跟踪', () => {
 		const element = paragraph();
 		place(element, 100);
 		const stop = engine.watch(document, 'p');
-		expect(element.dataset.pz).toBe('set');
+		const { plan } = engine.inspect(element) ?? {};
+		expect(plan).toBeDefined();
 		await arrive();
-		expect(element.dataset.pz).toBe('stale');
-		events.frame();
 		expect(element.dataset.pz).toBe('set');
+		expect(engine.inspect(element)?.plan).not.toBe(plan);
 		// 停了以后才到，不再动它。
 		const late = events.silent('Song');
 		events.width(element, 84);
@@ -1296,8 +1300,13 @@ describe('跟踪', () => {
 			return { box, element };
 		});
 		const stops = boxes.map(({ box }) => engine.watch(box, 'p'));
+		const plans = () => boxes.map(({ element }) => engine.inspect(element)?.plan);
+		const before = plans();
 		events.load('Song');
-		expect(boxes.map(({ element }) => element.dataset.pz)).toEqual(['stale', 'stale']);
+		plans().forEach((plan, i) => {
+			expect(plan).toBeDefined();
+			expect(plan).not.toBe(before[i]);
+		});
 		for (const stop of stops) stop();
 	});
 	it('没在跟踪的段落量过的字宽，字体到了也作废', () => {
