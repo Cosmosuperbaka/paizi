@@ -1222,6 +1222,23 @@ describe('浏览器量宽', () => {
 		layout.forget();
 		expect(layout.ink(key)['，']).toEqual([1 / 16, 6 / 16]);
 	});
+	it('画布把字面取整到整像素时，量出来照样准', () => {
+		const context = {
+			font: '',
+			measureText() {
+				const size = Number.parseFloat(this.font);
+				return {
+					width: size,
+					actualBoundingBoxLeft: Math.ceil(-0.571 * size),
+					actualBoundingBoxRight: Math.ceil(0.924 * size),
+				};
+			},
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+		const [start = 0, end = 0] = browserLayout().ink({ ...key, font: '17px serif' })['“'] ?? [];
+		expect(start).toBeCloseTo(0.571, 2);
+		expect(end).toBeCloseTo(0.924, 2);
+	});
 	it('画布给的字面总有一个字宽时，画出来数像素', () => {
 		const ink: Record<string, [start: number, end: number]> = {
 			'？': [4, 12],

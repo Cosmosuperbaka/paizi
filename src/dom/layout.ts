@@ -161,7 +161,9 @@ export function browserLayout(): Layout {
 		return canvas?.measureText(text);
 	}
 	const width = (key: FontKey, text: string) => metrics(key, text)?.width ?? NaN;
-	function ink(key: FontKey) {
+	function ink(actual: FontKey) {
+		// Chrome 给的字面取整到整像素，正文大小的字能差出一个像素。放大了量，各家才一致。
+		const key = { ...actual, font: actual.font.replace(/[\d.]+px/u, '1000px') };
 		const id = Object.values(key).join(' / ');
 		let result = inks.get(id);
 		if (result === undefined) {
