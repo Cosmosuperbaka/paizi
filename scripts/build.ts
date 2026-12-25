@@ -24,3 +24,5 @@ for (const name of globSync('**/*.d.ts', { cwd: dist })) {
 	);
 }
 copyFileSync(join(root, 'src/style.css'), join(dist, 'style.css'));
+// 没有这份空声明，TypeScript 会说找不到引入的样式表。
+writeFileSync(join(dist, 'style.css.d.ts'), 'export {};\n');

@@ -1,6 +1,6 @@
 /**
  * 按使用者的样子检查要发布的包：打包、解到一个空项目里，两种模块解析方式各做一次类型检查，
- * 再在 Node 里实际跑一段。
+ * 首页的示例也一起过，再在 Node 里实际跑一段。
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -35,7 +35,9 @@ try {
 		},
 	);
 	const { exports: entries } = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'));
-	for (const path of Object.values<string>(entries))
+	for (const path of Object.values<string | Record<string, string>>(entries).flatMap((entry) =>
+		typeof entry === 'string' ? entry : Object.values(entry),
+	))
 		assert(existsSync(join(target, path)), `包里缺 ${path}`);
 	const names = packed.files.map(({ path }) => path);
 	assert(
@@ -67,6 +69,17 @@ console.log(plan.lines.length, PAUSE.length, explain(plan).split('\\n').length);
 export const typesetter: Typesetter = createTypesetter({ mode: 'justify' });
 `,
 	);
+	// 首页的示例要能照抄：头一段单独用，第二段是拿来换掉它最后一行的。
+	const [basic, hyphenated] = Array.from(
+		readFileSync(join(target, 'README.md'), 'utf8').matchAll(/^```js\n(.+?)^```$/gmsu),
+		([, code]) => code,
+	);
+	assert(basic && hyphenated, '首页里没有找到示例代码');
+	writeFileSync(join(home, 'basic.ts'), basic);
+	writeFileSync(
+		join(home, 'hyphenated.ts'),
+		basic.replace(/.+\n$/u, () => hyphenated),
+	);
 	const tsc = join(root, 'node_modules/typescript/bin/tsc');
 	for (const module of [
 		['--module', 'nodenext', '--moduleResolution', 'nodenext'],
@@ -82,6 +95,8 @@ export const typesetter: Typesetter = createTypesetter({ mode: 'justify' });
 			'--lib',
 			'es2024,dom,dom.iterable',
 			'use.ts',
+			'basic.ts',
+			'hyphenated.ts',
 		);
 	assert.equal(node('use.ts').trim(), '2 4 2');
 	console.log(

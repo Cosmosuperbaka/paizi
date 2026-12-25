@@ -33,7 +33,10 @@
 	"exports": {
 		".": "./dist/index.js",
 		"./dom": "./dist/dom/index.js",
-		"./style.css": "./dist/style.css",
+		"./style.css": {
+			"types": "./dist/style.css.d.ts",
+			"default": "./dist/style.css"
+		},
 		"./hyphens/en-us": "./dist/hyphens/en-us.js",
 		"./punctuation": "./dist/punctuation.js"
 	},
