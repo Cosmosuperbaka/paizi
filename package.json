@@ -49,6 +49,7 @@
 		"typecheck": "tsc -p tsconfig.json && tsc -p dev/tsconfig.json",
 		"test": "vitest run",
 		"browsers": "node dev/fallback.ts chrome chrome@1.25 firefox webkit --widths=疏 --fuzz=60 && node dev/scenes.ts",
+		"versus": "node dev/versus.ts",
 		"pack:check": "node scripts/pack-check.ts",
 		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm pack:check",
 		"prepack": "node scripts/build.ts"
