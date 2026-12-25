@@ -1435,8 +1435,9 @@ describe('跟踪', () => {
 		expect(element.dataset.pz).toBe('set');
 		events.size(element, 106, height);
 		expect(element.dataset.pz).toBe('stale');
+		// 还没轮到它的时候，浏览器自己折行的样子也会报一次；排好以后又变回原来的大小。
+		events.size(element, 106, 300);
 		events.frame();
-		// 恢复观察时又报一遍。
 		const { plan } = engine.inspect(element) ?? {};
 		events.size(element, 106, height);
 		expect(element.dataset.pz).toBe('set');
