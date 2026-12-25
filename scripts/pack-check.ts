@@ -63,7 +63,8 @@ const plan: Plan = typeset([{ kind: 'text', text: '傍晚的风从江面上吹�
 	hyphenate: createHyphenator(enUS),
 });
 console.log(plan.lines.length, PAUSE.length, explain(plan).split('\\n').length);
-export const start = (): Typesetter => createTypesetter({ mode: 'justify' });
+// 服务端渲染时，模块会先在没有页面的地方跑一遍。
+export const typesetter: Typesetter = createTypesetter({ mode: 'justify' });
 `,
 	);
 	const tsc = join(root, 'node_modules/typescript/bin/tsc');
