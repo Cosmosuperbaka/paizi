@@ -7,6 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { TypesetterOptions } from '../src/dom/index.ts';
 import { head, perform } from './stage.ts';
 
 const browsers = process.argv.length > 2 ? process.argv.slice(2) : ['chrome', 'firefox', 'webkit'];
@@ -19,10 +20,19 @@ const chinese = read('chinese.txt').map((line) => line.split(' ')),
 	english = read('english.txt');
 const size = 18,
 	measures = { zh: [40, 24, 21], en: [31, 20] };
-const systems = {
-	默认: '',
-	自带的优化: 'text-wrap:pretty;hyphens:auto;text-autospace:normal;text-spacing-trim:trim-start',
-	排字: '',
+/** 给了 parameters 的由排字来排。 */
+interface System {
+	css?: string;
+	parameters?: TypesetterOptions['parameters'];
+	only?: 'en';
+}
+const systems: Record<string, System> = {
+	默认: {},
+	自带的优化: {
+		css: 'text-wrap:pretty;hyphens:auto;text-autospace:normal;text-spacing-trim:trim-start',
+	},
+	排字: { parameters: {} },
+	'排字，不动字母': { parameters: { latin: { tracking: 0 } }, only: 'en' },
 };
 
 const paragraphs = (list: readonly string[]) =>
@@ -46,7 +56,11 @@ interface Row {
 type Laid = { rows: Row[]; last: number; text: string }[];
 
 /** 在页面里排好并量出来。 */
-async function lay([kind, width, css, engine]: [string, number, string, boolean]): Promise<Laid> {
+async function lay([kind, width, { css = '', parameters }]: [
+	string,
+	number,
+	System,
+]): Promise<Laid> {
 	const main = document.querySelector<HTMLElement>(`#${kind}`) as HTMLElement,
 		all = [...main.querySelectorAll('p')],
 		han = /\p{Script=Han}/u;
@@ -105,10 +119,10 @@ async function lay([kind, width, css, engine]: [string, number, string, boolean]
 			text,
 		};
 	};
-	if (!engine) return all.map(read);
+	if (!parameters) return all.map(read);
 	const url = '/engine.js';
 	const { createHyphenator, createTypesetter, enUS } = await import(url);
-	const typesetter = createTypesetter({ hyphenate: createHyphenator(enUS) });
+	const typesetter = createTypesetter({ hyphenate: createHyphenator(enUS), parameters });
 	typesetter.typeset(all);
 	const result = all.map(read);
 	typesetter.reset(all);
@@ -161,16 +175,12 @@ await perform(browsers, page, async (tab, name, origin) => {
 	for (const kind of ['zh', 'en'] as const)
 		for (const measure of measures[kind]) {
 			const table: Record<string, Record<string, string>> = {};
-			for (const [system, css] of Object.entries(systems))
-				table[system] = judge(
-					kind,
-					await tab.evaluate(lay, [kind, measure * size, css, system === '排字'] as [
-						string,
-						number,
-						string,
-						boolean,
-					]),
-				);
+			for (const [name, system] of Object.entries(systems))
+				if (!system.only || system.only === kind)
+					table[name] = judge(
+						kind,
+						await tab.evaluate(lay, [kind, measure * size, system] as [string, number, System]),
+					);
 			console.log(`${name}，${kind === 'zh' ? '中文' : '英文'}，一行 ${measure} 个字宽`);
 			console.table(table);
 		}
