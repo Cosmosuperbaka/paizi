@@ -32,7 +32,7 @@ export function explain(plan: Plan): string {
 			for (const run of line.runs) {
 				note(
 					at(run.start),
-					`〔${run.fullWidth ? '全' : ''}${run.before ? `前${signed(run.before)}` : ''}`,
+					`〔${run.fullWidth ? '全' : ''}${run.unkerned ? '窄' : ''}${run.before ? `前${signed(run.before)}` : ''}`,
 				);
 				note(
 					at(run.end),

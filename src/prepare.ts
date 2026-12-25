@@ -74,6 +74,8 @@ export class Section {
 	attached: boolean[] = [];
 	/** 需要字体特性才能变成全宽的弯引号与破折号。 */
 	full: boolean[] = [];
+	/** 西文里的弯引号左右各要收掉多少空白，只有字体画成一个字宽的才有。 */
+	blank: (readonly [start: number, end: number] | undefined)[] = [];
 	rule: string[] = [];
 	wordLike: boolean[] = [];
 	/** 字素之前有软连字符。 */
@@ -99,11 +101,28 @@ export function position(offsets: readonly number[], index: number): Position {
 	return { fragment: lo, offset: index - offsets[lo]! };
 }
 
+/** 西文里的弯引号每侧留几个字宽。各家西文字体大多在这上下。 */
+const BEARING = 0.05;
+/**
+ * 弯引号在中文字体里多半画成一个字宽，墨迹只占一边。西文里照原样用，引号外面就空出一大块，
+ * 所以两侧都收到和西文字体差不多。
+ */
+function narrow(a: Section, i: number, m: Metrics) {
+	const char = a.text[i]!,
+		style = a.style[i];
+	if (char === '—' || !style || style.code) return;
+	const width = m(char, style);
+	if (width < style.size * 0.98) return;
+	const ink = style.ink?.[char],
+		keep = BEARING * style.size;
+	if (ink)
+		a.blank[i] = [Math.max(0, ink[0] * width - keep), Math.max(0, (1 - ink[1]) * width - keep)];
+}
 /**
  * 弯引号与破折号中西文共用一个码位，看语境归类。中文里的一律按夹注与破折号对待，不管字体有没有
  * 全宽字形：避头尾照样要守，比例宽度的引号只是没有空白可收。
  */
-function quotes(a: Section, distance: (from: number, to: number) => number) {
+function quotes(a: Section, distance: (from: number, to: number) => number, m: Metrics) {
 	const n = a.text.length,
 		previous = new Int32Array(n),
 		next = new Int32Array(n);
@@ -153,7 +172,10 @@ function quotes(a: Section, distance: (from: number, to: number) => number) {
 		if (!ambiguous(a.text[i]!)) neighbor = i;
 	}
 	for (let i = 0; i < n; i++) {
-		if (!open(i)) continue;
+		if (!open(i)) {
+			if (ambiguous(a.text[i]!)) narrow(a, i, m);
+			continue;
+		}
 		const ch = a.text[i]!;
 		const pair = pairs[i]!,
 			lo = Math.min(i, pair),
@@ -177,7 +199,7 @@ function quotes(a: Section, distance: (from: number, to: number) => number) {
 			a.kind[i] = lone ? K.connector : classify(ch, true);
 			// 能换就一律换：单独包起来的破折号会失去上下文，字形跟着浏览器各走各的。
 			a.full[i] = !!a.style[i]?.fullWidth?.includes(ch);
-		}
+		} else narrow(a, i, m);
 	}
 }
 /** 不补连字符就能断开的西文接缝，两侧分别量宽。 */
@@ -213,7 +235,9 @@ function measureWords(a: Section, m: Metrics) {
 				e < end &&
 				a.style[e]!.font.id === font.font.id &&
 				a.style[e]!.size === font.size &&
-				a.full[e] === a.full[s]
+				a.full[e] === a.full[s] &&
+				!a.blank[s] &&
+				!a.blank[e]
 			)
 				e++;
 			let text = '',
@@ -223,7 +247,9 @@ function measureWords(a: Section, m: Metrics) {
 				while (to < e && !splits.has(a.rule[to]!)) to++;
 				let sum = 0;
 				for (let j = from; j < to; j++) {
+					const blank = a.blank[j];
 					a.width[j] = a.full[j] ? font.size : m(a.text[j]!, font);
+					if (blank) a.width[j]! -= blank[0] + blank[1];
 					sum += a.width[j]!;
 				}
 				const part = a.text.slice(from, to).join('');
@@ -440,7 +466,7 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 		assignStarts();
 		if (a.after.length) append(edge, barrier);
 		else glyph('\ufffc', a.begin, limit, K.atom, undefined);
-		if (a.text.some(ambiguous)) quotes(a, distance);
+		if (a.text.some(ambiguous)) quotes(a, distance, measure);
 		boundaries(a);
 		hyphenPoints(a, options.hyphenate);
 		wordInteriors(a, options.words);

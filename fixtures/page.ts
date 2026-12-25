@@ -1,6 +1,6 @@
 import type { Layout } from '../src/dom/layout.ts';
 import type { FontSource } from '../src/model.ts';
-import { joined, type Random, width } from './paragraph.ts';
+import { broad, joined, type Random, width } from './paragraph.ts';
 
 type Styles = Partial<Record<keyof CSSStyleDeclaration, string>>;
 const px = (value: string | undefined) => Number.parseFloat(value ?? '') || 0;
@@ -35,8 +35,13 @@ export function page(
 		unstyled?: boolean;
 		/** 字体里合成一个字形的字母。动了字距的，写明合字特性才还合着。 */
 		ligatures?: readonly string[];
+		/** 弯引号画成一个字宽的字体。 */
+		broad?: boolean;
 	} = {},
 ) {
+	const face = options.broad
+		? { measure: broad.font.measure, fullWidth: broad.fullWidth, ink: broad.ink }
+		: { measure: width, fullWidth: '“”‘’—', ink: {} };
 	const floats: Float[] = [];
 	const styles = new Map<Element, Styles>();
 	const size = options.size ?? 10,
@@ -49,7 +54,7 @@ export function page(
 	};
 	/** 页面里实际的字宽，可以故意和量宽接口给的不一样。 */
 	const advance = (text: string, fontSize: number) =>
-		width(text, fontSize) + (options.drift?.(text) ?? 0);
+		face.measure(text, fontSize) + (options.drift?.(text) ?? 0);
 	const own = (element: Element): Styles => ({
 		display: element.matches('p,div,section,li') ? 'block' : 'inline',
 		fontSize: element.parentElement?.closest('p')
@@ -269,12 +274,12 @@ export function page(
 		}),
 		atomWidth: (element) => px(element.getAttribute('width') ?? ''),
 		font({ font }) {
-			const known = fonts.get(font) ?? { id: font, measure: width };
+			const known = fonts.get(font) ?? { id: font, measure: face.measure };
 			fonts.set(font, known);
 			return known;
 		},
-		fullWidth: () => '“”‘’—',
-		ink: () => ({}),
+		fullWidth: () => face.fullWidth,
+		ink: () => face.ink,
 		traits: () => ({ ligatures, rigid: false }),
 		textWidths: (spans) =>
 			spans.map(({ node, start, end }) =>

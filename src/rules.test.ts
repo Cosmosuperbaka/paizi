@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	atom,
+	broad,
 	edge,
 	font,
 	joined,
@@ -23,6 +24,7 @@ import {
 	typeset,
 } from './index.ts';
 import { Geometry } from './line.ts';
+import { measuredUnits } from './planner.ts';
 import { K, readParagraph } from './prepare.ts';
 
 const near = (value: number) => expect.closeTo(value, 6);
@@ -264,6 +266,45 @@ describe('引号与破折号的语境', () => {
 		const plan = lay([text('他说“好”呀', { font: wide, fullWidth: '' })]);
 		expect(section('他说“好”', { font: wide, fullWidth: '' }).kind[2]).toBe(K.open);
 		expect(plan.lines[0]!.runs.every(({ fullWidth }) => !fullWidth)).toBe(true);
+	});
+	it('全宽的引号用在西文里就收窄，中文里照旧', () => {
+		const natural = (value: string, extra = {}) =>
+			lay([text(value, { ...broad, ...extra })]).lines[0]!.natural;
+		// 双引号的墨迹占 0.35 个字宽，单引号占 0.15，两侧各留 0.05。
+		expect(natural('the “ok” is')).toBeCloseTo(15 + 3 + 4.5 + 10 + 4.5 + 3 + 10);
+		expect(natural('don’t')).toBeCloseTo(15 + 2.5 + 5);
+		expect(natural('他don’t')).toBeCloseTo(10 + 2 + 15 + 2.5 + 5);
+		expect(natural('他说“ok”呀')).toBeCloseTo(20 + 10 + 10 + 10 + 10);
+		// 代码按等宽排，一格也不动。
+		expect(natural('a “ok”', { code: true })).toBeCloseTo(5 + 3 + 10 + 10 + 10);
+		const { runs } = lay([text('the “ok” is', broad)]).lines[0]!;
+		// 只有引号自己各包一层，词还留在原来的文字里。
+		expect(runs.map(({ start, end }) => [start.offset, end.offset])).toEqual([
+			[4, 5],
+			[7, 8],
+		]);
+		expect(runs[0]!.before).toBeCloseTo(-5.5);
+		expect(runs[1]!.letter).toBeCloseTo(-5.5);
+	});
+	it('收窄的引号不和旁边的字并成一串，字距一样也不并', () => {
+		const value = 'the “first of all” is that they don’t “know” it, he said';
+		for (let widths = 60; widths < 200; widths += 7)
+			for (const { runs } of lay([text(value, broad)], widths).lines)
+				for (const { start, end, unkerned } of runs)
+					expect(value.slice(start.offset, end.offset)).toMatch(
+						unkerned ? /^[“”‘’]+$/u : /^[^“”‘’]+$/u,
+					);
+	});
+	it('挨着收窄的引号的字不拿原文的宽度去复核', () => {
+		// 原文里引号和前面的字母之间可能有字偶，包起来就没有了。
+		const units = measuredUnits(prepareParagraph([text('the “first of all” is', broad)]));
+		expect([...units].map((unit) => unit.text)).toEqual(['the', 'of', 'is']);
+	});
+	it('引号本来就窄的字体不去量墨迹', () => {
+		const ink = vi.fn(() => ({}));
+		const latin = Object.defineProperty(text('the “ok” is—don’t'), 'ink', { get: ink });
+		expect(lay([latin]).lines[0]!.runs).toEqual([]);
+		expect(ink).not.toHaveBeenCalled();
 	});
 });
 

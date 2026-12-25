@@ -15,6 +15,15 @@ export const text = (value: string, extra: Partial<TextFragment> = {}): TextFrag
 	fullWidth: '“”‘’—',
 	...extra,
 });
+/** 多数中文字体这样画弯引号：占一个字宽，墨迹只在一边。 */
+export const broad = {
+	font: {
+		id: '全宽引号',
+		measure: (value: string, size: number) => width(value.replace(/[“”‘’]/gu, '口'), size),
+	},
+	fullWidth: '—',
+	ink: { '“': [0.6, 0.95], '”': [0.05, 0.4], '‘': [0.8, 0.95], '’': [0.05, 0.2] },
+} satisfies Partial<TextFragment>;
 /** 测试字体里合成一个字形的字母。 */
 export const ligatures = ['ffi', 'ff', 'fi'];
 /** 从 at 起的几个字母合成了一个字形，没有就是一个。 */
@@ -60,7 +69,8 @@ export function paragraph({ int, next, pick }: Random, length = 6 + int(9)): Fra
 		const kind = next();
 		if (kind < 0.72) result.push(text(pick(pieces), { ligatures }));
 		else if (kind < 0.78) result.push(text(pick(['x = 1', 'fooBar', 'a_b.c']), { code: true }));
-		else if (kind < 0.82) result.push(text(pick(pieces), { size: 8 }));
+		else if (kind < 0.8) result.push(text(pick(pieces), { size: 8 }));
+		else if (kind < 0.82) result.push(text(pick(['“river”', ' don’t ', '”', '“']), broad));
 		else if (kind < 0.86) result.push(atom(5 + int(20), next() < 0.3));
 		else if (kind < 0.92) {
 			const barrier = next() < 0.5,

@@ -9,7 +9,7 @@ import {
 	type Shape,
 } from './line.ts';
 import type { Fragment, LayoutOptions, Line, Plan, PrepareOptions } from './model.ts';
-import { type Paragraph, position, readParagraph } from './prepare.ts';
+import { joined, type Paragraph, position, readParagraph } from './prepare.ts';
 
 const data = Symbol('排版准备结果');
 /** 准备好的段落，里面是什么只有规划时用得到。 */
@@ -34,11 +34,16 @@ export function prepareParagraph(
 /** 逐个给出量过宽度的词与字，渲染端据此在真实版面里复核。 */
 export function* measuredUnits(prepared: PreparedParagraph) {
 	const { paragraph: p, geometry } = prepared[data];
-	for (const { a } of geometry)
+	for (const { a } of geometry) {
+		const wrapped = (i: number, seam: number) => !!a.blank[i] && joined(a, seam);
 		for (const [start, end] of a.units) {
 			const style = a.style[start]!;
+			// 收窄的引号单独包一层，和两旁的字之间不再有字偶，原文里量到的宽度对不上。
 			if (
 				a.full[start] ||
+				a.blank[start] ||
+				wrapped(start - 1, start) ||
+				wrapped(end, end) ||
 				a.end[end - 1]! - a.at[start]! !== a.text.slice(start, end).join('').length
 			)
 				continue;
@@ -48,6 +53,7 @@ export function* measuredUnits(prepared: PreparedParagraph) {
 				start: position(p.offsets, a.at[start]!),
 			};
 		}
+	}
 }
 
 interface Context {

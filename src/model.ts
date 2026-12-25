@@ -245,6 +245,8 @@ export interface Run extends Span {
 	/** 整串之前的外边距；负值用来收掉标点左侧的空白，或把西文标点推出版心。 */
 	before: number;
 	fullWidth: boolean;
+	/** 单独塑形，和两旁的字之间不加字偶。西文里收窄的弯引号是这样。 */
+	unkerned: boolean;
 }
 export interface Line extends Span {
 	/** wrap 为引擎折的行，source 为原有换行，end 为段末。 */

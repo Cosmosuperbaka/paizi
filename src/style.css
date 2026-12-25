@@ -45,6 +45,10 @@
 	.pz-set:where(:not([data-pz="stale"])) .pz-full {
 		font-variant-east-asian: full-width;
 	}
+	/* 收窄的引号。Firefox 隔着元素也加字偶，和引擎分开量的宽度对不上。 */
+	.pz-set:where(:not([data-pz="stale"])) .pz-apart {
+		font-kerning: none;
+	}
 	/* 行尾的空格。换行符挡在后面，Firefox 不会收掉它，居中与横向滚动就把它也算进去。 */
 	.pz-set:where(:not([data-pz="stale"])) .pz-gap {
 		font-size: 0 !important;

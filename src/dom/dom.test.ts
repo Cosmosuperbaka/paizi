@@ -335,6 +335,17 @@ describe('写回与还原', () => {
 		// 页面后来关掉了连字。
 		expect(settings({ fontVariantLigatures: 'none' })).toEqual(new Set(['']));
 	});
+	it('西文里收窄的引号自己一层，还原以后不留痕迹', () => {
+		const { engine } = setup({}, { broad: true }),
+			element = paragraph('They said “that will do” and didn’t look back at “nobody” again.', 150);
+		const before = element.innerHTML;
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toMatchObject({ status: 'set', rounds: 0 });
+		const apart = [...element.querySelectorAll('.pz-run.pz-apart')];
+		expect(apart.map((span) => span.textContent)).toEqual(['“', '”', '’', '“', '”']);
+		engine.reset([element]);
+		expect(element.innerHTML).toBe(before);
+	});
 	it('断词补的连字符不进入原文', () => {
 		const { engine } = setup({ hyphenate: (word) => (word === 'typography' ? [2, 5, 7] : []) });
 		const element = paragraph('a fine typography here', 60);

@@ -668,7 +668,7 @@ class Runs {
 	add(
 		at: number,
 		stop: number,
-		run: { letter: number; before: number; fullWidth: boolean; word?: number },
+		run: Pick<Run, 'letter' | 'before' | 'fullWidth' | 'unkerned'> & { word?: number },
 		plain = false,
 	) {
 		const { list, ends, p } = this,
@@ -684,6 +684,7 @@ class Runs {
 			previous &&
 			!run.before &&
 			previous.fullWidth === run.fullWidth &&
+			previous.unkerned === run.unkerned &&
 			previous.end.fragment === start.fragment &&
 			previous.end.offset === start.offset &&
 			Math.abs(previous.letter - run.letter) < 1e-6 &&
@@ -761,7 +762,9 @@ export function materialize(
 			: (i === e - 1 && out.tail > 0) || (i + 1 < e && g.adjacent[i + 1] === -1);
 	for (let i = s; i < e; i++) {
 		const h = g.half[i]!,
-			k = a.kind[i]!;
+			k = a.kind[i]!,
+			blank = a.blank[i];
+		if (blank) [left[i - s], right[i - s]] = blank;
 		if (!h) continue;
 		const take = ratios[g.tier[i]!]! * h;
 		left[i - s] = trimmed(i, 'left') ? h : k === K.open || k === K.dot ? take : 0;
@@ -795,9 +798,15 @@ export function materialize(
 			else carry = seam;
 		}
 		if (style) {
-			const run = { letter: tidy(letter), before: tidy(before), fullWidth: !!a.full[i] };
-			// 前边距落在西文词首时把整个词包进来，只包首字母会拆开字偶。
-			const inWord = latin && i > s && a.kind[i - 1] === K.word && runs.touches(at);
+			const run = {
+				letter: tidy(letter),
+				before: tidy(before),
+				fullWidth: !!a.full[i],
+				unkerned: !!a.blank[i],
+			};
+			// 前边距落在西文词首时把整个词包进来，只包首字母会拆开字偶。收窄的引号自己一串。
+			const inWord =
+				latin && i > s && a.kind[i - 1] === K.word && !a.blank[i - 1] && runs.touches(at);
 			runs.add(at, a.end[i]!, run, !run.letter && !run.before && !run.fullWidth && !inWord);
 		}
 		if (spaced) {
@@ -809,6 +818,7 @@ export function materialize(
 					word: seam,
 					before: 0,
 					fullWidth: false,
+					unkerned: false,
 				});
 		}
 	}

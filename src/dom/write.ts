@@ -131,7 +131,8 @@ export function write(
 			const { fragment, offset } = run.start;
 			if (!(nodes[fragment] instanceof Text)) continue;
 			if (run.end.offset < head(fragment).length) cut(fragment, run.end.offset);
-			const span = wrap(cut(fragment, offset), run.fullWidth ? 'pz-run pz-full' : 'pz-run');
+			const names = ['pz-run', run.fullWidth && 'pz-full', run.unkerned && 'pz-apart'];
+			const span = wrap(cut(fragment, offset), names.filter(Boolean).join(' '));
 			space(span, run, plan, line.tracking ? features[fragment] : '');
 		}
 	}
