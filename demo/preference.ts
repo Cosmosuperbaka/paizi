@@ -40,7 +40,7 @@ export const traits: readonly Trait[] = [
 		},
 	},
 	{
-		name: '行缘的标点',
+		name: '行首行尾的标点',
 		sample: 'prose',
 		less: { says: '留在版心里，不推出去', parameters: { protrusion: 0 } },
 		more: { says: '再推出去一点，像挂在外面', parameters: { protrusion: 1.8 } },

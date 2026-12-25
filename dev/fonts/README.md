@@ -2,7 +2,7 @@
 
 思源宋体与 Courier Prime 的子集，按 OFL 授权，不随包发布。
 
-样文里加了新字就重裁一次宋体。字符取自 `dev`、`demo` 里的样文，再加上 ASCII、拉丁一区与常用标点；`fwid`、`halt` 这些特性要全部留住，全宽引号与破折号靠它们：
+样文里加了新字就重裁一次宋体。字符取自 `dev`、`demo` 里的样文，再加上 ASCII、拉丁一区与常用标点；`fwid`、`halt` 这些特性要全部留住，全宽的破折号靠它们：
 
 ```sh
 cat dev/*.ts demo/*.html demo/*.ts > text.txt

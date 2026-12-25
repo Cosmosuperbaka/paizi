@@ -23,16 +23,18 @@
 
 红线是每一行多摊进去的空，空心的是收紧了一点。浏览器默认一行一行往下折，放不下就换行，剩多少空都摊在这一行里；排字把整段放在一起比较，让每一行都不太松、也不太挤。
 
-拿鲁迅、朱自清的文章和两本英文书各排一遍：
+拿鲁迅、朱自清的六篇文章和两本英文书的选段，都设成两端对齐，各排一遍：
 
 |                                            | 浏览器默认 | 浏览器自带的优化 | 排字 |
 | ------------------------------------------ | ---------- | ---------------- | ---- |
 | 中文一行 40 字，行尾把词拆开的行           | 35%        | 36%              | 4%   |
-| 中文一行 21 字，行尾把词拆开的行           | 37%        | 36%              | 17%  |
+| 中文一行 21 字，行尾把词拆开的行           | 37%        | 36%              | 16%  |
 | 中文一行 21 字，末行只剩一个字的段落       | 14%        | 0                | 0    |
 | 英文一行十来个词，词距比平常宽一半以上的行 | 49%        | 39%              | 4%   |
 
-自带的优化，中文是 Chrome 的 `text-wrap: pretty`，英文是 Firefox 的 `hyphens: auto`。克隆下来运行 `pnpm versus` 就能重跑。
+自带的优化，中文是 Chrome 的 `text-wrap: pretty`，英文是 Firefox 的 `hyphens: auto`。排字另外让字母之间分担了一点，每处不超过字号的百分之一，没有算在词距里；只动词距时是 15%。哪里算一个词，由 jieba 事先标好，不用排字自己的判断。
+
+克隆下来，`pnpm install` 之后运行 `pnpm versus chrome firefox` 就能重跑，Firefox 要先用 `pnpm exec playwright install firefox` 装上。
 
 ## 它替你做的事
 
@@ -50,7 +52,7 @@
   <tr>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/words-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/words-light.svg" alt="浏览器把出来、回去、橘猫三个词拆在两行，排字一个都没有拆"></picture>
-      <p><b>词尽量不拆开</b><br>先挑词与词之间断，「的」「了」不落在行首，「在」「把」不悬在行尾，末行不剩孤零零一个字。</p>
+      <p><b>词尽量不拆开</b><br>先挑词与词之间断，也少让「的」「了」落在行首；末行不剩孤零零一个字。</p>
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/latin-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/latin-light.svg" alt="浏览器排的英文词距忽大忽小，排字断开一个长词，词距均匀"></picture>
@@ -118,7 +120,7 @@ createTypesetter({ hyphenate }).watch(document.body, 'article p, article li');
 | `paizi`               | 只有算法           | 约 16 KB  |
 | `paizi/hyphens/en-us` | 英文断词表，可不要 | 约 17 KB  |
 
-一段 150 字的中文，从切分到定好每一行，不到 1 毫秒。
+一段 150 字的中文，跑热以后从切分到定好每一行不到 1 毫秒，量字宽和写进页面另算。
 
 ## 开发
 
