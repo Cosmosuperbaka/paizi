@@ -1,6 +1,9 @@
 {
 	"extends": "./tsconfig.json",
 	"compilerOptions": {
+		// 发出去的代码只用旧浏览器也认识的写法与方法，用了更新的这里就编译不过。
+		"target": "ES2022",
+		"lib": ["ES2022", "DOM", "DOM.Iterable"],
 		"noEmit": false,
 		"allowImportingTsExtensions": false,
 		"rewriteRelativeImportExtensions": true,

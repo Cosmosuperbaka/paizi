@@ -87,8 +87,10 @@ export const indentOf = ({ textIndent }: CSSStyleDeclaration, width: number) =>
 	pixels(textIndent) * (textIndent.endsWith('%') ? width / 100 : 1);
 /** 从这一行往前，旁边有浮动或段首的生成内容；一行都没被挡住时是 -1。 */
 export const lastBlocked = (sides: readonly Side[], indent: number, width: number) =>
-	sides.findLastIndex(
-		({ start, end }, line) => start > (line ? 0 : indent) + 0.1 || end < width - 0.1,
+	sides.reduce(
+		(last, { start, end }, line) =>
+			start > (line ? 0 : indent) + 0.1 || end < width - 0.1 ? line : last,
+		-1,
 	);
 
 /**

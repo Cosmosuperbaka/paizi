@@ -127,7 +127,7 @@ export function write(
 			const gap = trailing(line.end, fragments);
 			if (gap) wrap(cut(gap.fragment, gap.offset), 'pz-run pz-gap');
 		}
-		for (const run of line.runs.toReversed()) {
+		for (const run of [...line.runs].reverse()) {
 			const { fragment, offset } = run.start;
 			if (!(nodes[fragment] instanceof Text)) continue;
 			if (run.end.offset < head(fragment).length) cut(fragment, run.end.offset);

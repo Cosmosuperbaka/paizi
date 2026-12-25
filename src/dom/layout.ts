@@ -70,7 +70,8 @@ export interface Layout {
 	forget(): void;
 }
 
-const strong = /[\p{L}--\p{Script=Common}]/v;
+/** 有文种的字母。正则只用各家早就认识的写法：旧浏览器读到不认识的，会把整份脚本都停掉。 */
+const strong = /(?!\p{Script=Common})\p{L}/u;
 /**
  * 数字和破折号自身没有文种，取哪个字形要看上下文，各家画布与页面又各有各的判法。
  * 每种字体先在页面里量一次样本，挑出和页面最接近的垫字，量宽时垫在前面再减掉。
@@ -87,13 +88,17 @@ const ligatures =
 /** 字面通常只在半边、可以收掉另半边空白的标点。 */
 const sided = OPENING + CLOSING + PAUSE + STOP;
 
-/** 一个词的第一个字母。撇号、间隔点、下划线与软连字符都在词的里面。 */
-const initials = /(?<![\p{L}\p{M}\p{N}_]|[\p{L}\p{M}\p{N}]['’·\u00ad])\p{L}/gu;
+/** 前面还是同一个词。撇号、间隔点、下划线与软连字符都在词的里面。 */
+const inside = /(?:[\p{L}\p{M}\p{N}_]|[\p{L}\p{M}\p{N}]['’·\u00ad])$/u;
 function transformed(text: string, transform: string, lang: string) {
 	if (transform === 'uppercase') return text.toLocaleUpperCase(lang || undefined);
 	if (transform === 'lowercase') return text.toLocaleLowerCase(lang || undefined);
 	if (transform === 'capitalize')
-		return text.replace(initials, (letter) => letter.toLocaleUpperCase(lang || undefined));
+		return text.replace(/\p{L}/gu, (letter, at: number) =>
+			inside.test(text.slice(Math.max(0, at - 3), at))
+				? letter
+				: letter.toLocaleUpperCase(lang || undefined),
+		);
 	return text;
 }
 
@@ -294,8 +299,8 @@ export function browserLayout(): Layout {
 			// WebKit 只对完整的文字节点给出带小数的外框，节点里的一段会取整到整像素。
 			// 所以先逐段拆开，一起量完再接回去。
 			const undo: (() => void)[] = [];
-			const nodes = spans
-				.toReversed()
+			const nodes = [...spans]
+				.reverse()
 				.map(({ node, start, end }) => {
 					if (end < node.length) split(node, end, undo);
 					return start ? split(node, start, undo) : node;
