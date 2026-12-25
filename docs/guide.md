@@ -7,6 +7,7 @@
 - [版心与字号](#版心与字号)
 - [哪些段落不接管](#哪些段落不接管)
 - [页面自己会变的时候](#页面自己会变的时候)
+- [和 React、Vue 一起用](#和-reactvue-一起用)
 - [字体](#字体)
 - [浏览器与打印](#浏览器与打印)
 
@@ -121,6 +122,8 @@ console.log(explain(plan)); // 逐行写出间距与代价，方便看它为什�
   }
   ```
 
+  Chrome 125 起才认识 `round()`，更早的版本会略过这一行，别的照常。
+
 - **很窄的英文栏用 `ragged` 更好。** 一行只有五六个词时，怎么断都有几行要拉得很开，左对齐反而整齐。
 - **标题用 `balance`**，几行差不多长，不剩一个字单独一行。
 
@@ -146,13 +149,54 @@ console.log(explain(plan)); // 逐行写出间距与代价，方便看它为什�
 
 ## 页面自己会变的时候
 
-- **React、Vue 之类的框架可以照常改内容。** 等组件挂载、水合完成以后再调用 `watch`。框架手里的文字节点一直在原处，改写、删除、在旁边插入都不会出错，改完在画出来之前就重新排好。
+- **脚本可以照常改内容。** 换掉整段文字、删除、在旁边插入都行，改完在画出来之前就重新排好。
+- **一点一点往外冒的文字**，例如聊天里的流式输出，用 `p.append(新到的文字)` 接在后面，或者每次写入整段。不要对原来的文字节点用 `data +=` 或 `appendData`：排过以后它是空的，字都在旁边拆出来的几截里，这样写会被当成换掉整段，前面的字就没了。
 - **正在选字、打字的段落先不动**，等选区或光标离开再排。
 - **排版会拆开文字节点。** 指着它们的 `Range` 会失效，批注、高亮要等排完再建。
 - **只改样式、宽高又没有变**的时候察觉不到，自己调一次 `typeset`。
 - **存 `innerHTML`、给页面拍快照之前先停止或 `reset`**，例如 Turbo 的 `turbo:before-cache`，否则存下来的是断好行的样子。已经存下来的，再次接管时会先清干净。
 - **Shadow DOM 里要另外放一份 `style.css`。** `watch` 只能跟踪当前窗口的文档，iframe 里的内容要在它自己的脚本里调用。
 - **行首行尾的标点和连字符会伸出版心一点**，不到四分之一个字宽，看上去才和别的行对齐。滚动容器的两侧要留一点内边距，不然会冒出横向滚动条。不想让它们伸出去，就把 `parameters.protrusion` 设成 0。
+
+## 和 React、Vue 一起用
+
+`watch` 返回的停止函数，正好在组件卸载时调用：
+
+```jsx
+import 'paizi/style.css';
+import { createTypesetter } from 'paizi/dom';
+import { useEffect, useRef } from 'react';
+
+const typesetter = createTypesetter();
+
+export function Article({ children }) {
+	const root = useRef(null);
+	useEffect(() => typesetter.watch(root.current, 'p, li'), []);
+	return <article ref={root}>{children}</article>;
+}
+```
+
+```vue
+<script setup>
+import 'paizi/style.css';
+import { createTypesetter } from 'paizi/dom';
+import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
+
+const typesetter = createTypesetter();
+const root = useTemplateRef('root');
+let stop;
+onMounted(() => {
+	stop = typesetter.watch(root.value, 'p, li');
+});
+onBeforeUnmount(() => stop());
+</script>
+
+<template>
+	<article ref="root"><slot /></article>
+</template>
+```
+
+`createTypesetter` 写在模块最外层，服务端渲染时也不会出错；`watch` 要等组件挂载以后。框架手里的文字节点一直在原处，之后改文字、增删段落、换顺序都照常。
 
 ## 字体
 
