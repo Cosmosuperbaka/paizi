@@ -1,11 +1,12 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/banner-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/banner-light.svg" alt="排字 paizi：给网页里的中西文段落排版" width="100%"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/banner-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/banner-light.svg" alt="排字 paizi：给网页里的中西文段落排版" width="100%"></picture>
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/paizi"><img src="https://img.shields.io/npm/v/paizi?style=flat-square&label=npm&color=b03018&labelColor=1b1a17" alt="npm 上的版本"></a>
   <a href="https://github.com/Cosmosuperbaka/paizi/actions/workflows/verify.yml"><img src="https://img.shields.io/github/actions/workflow/status/Cosmosuperbaka/paizi/verify.yml?branch=main&style=flat-square&label=%E9%AA%8C%E8%AF%81&labelColor=1b1a17" alt="自动验证"></a>
   <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BE%9D%E8%B5%96-0-b03018?style=flat-square&labelColor=1b1a17" alt="没有运行时依赖">
-  <img src="https://img.shields.io/badge/gzip-26_KB-b03018?style=flat-square&labelColor=1b1a17" alt="压缩后 26 KB">
+  <img src="https://img.shields.io/badge/gzip-27_KB-b03018?style=flat-square&labelColor=1b1a17" alt="压缩后 27 KB">
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-b03018?style=flat-square&labelColor=1b1a17" alt="MIT 许可"></a>
 </p>
 
@@ -19,7 +20,7 @@
 
 ## 同一段文字，两种排法
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/compare-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/compare-light.svg" alt="左边由浏览器两端对齐，第四行只有六个字，撑满了一整行；右边由排字排，每行疏密相近，没有拆开一个词" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/compare-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/compare-light.svg" alt="左边由浏览器两端对齐，第四行只有六个字，撑满了一整行；右边由排字排，每行疏密相近，没有拆开一个词" width="100%"></picture>
 
 红线是每一行多摊进去的空，空心的是收紧了一点。浏览器默认一行一行往下折，放不下就换行，剩多少空都摊在这一行里；排字把整段放在一起比较，让每一行都不太松、也不太挤。
 
@@ -41,21 +42,21 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/marks-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/marks-light.svg" alt="每个标点占一格，与收掉半格之后的对照"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/marks-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/marks-light.svg" alt="每个标点占一格，与收掉半格之后的对照"></picture>
       <p><b>标点不多占地方</b><br>相邻的标点、行首的括号、行尾的句号，空着的半格都收掉。</p>
     </td>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/gap-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/gap-light.svg" alt="中文与西文之间留出五分之一个字宽"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/gap-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/gap-light.svg" alt="中文与西文之间留出五分之一个字宽"></picture>
       <p><b>中文挨着西文会留缝</b><br>原文不用手打空格；已经打了的，换成同样宽的一道缝。</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/words-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/words-light.svg" alt="浏览器把出来、回去、橘猫三个词拆在两行，排字一个都没有拆"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/words-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/words-light.svg" alt="浏览器把出来、回去、橘猫三个词拆在两行，排字一个都没有拆"></picture>
       <p><b>词尽量不拆开</b><br>先挑词与词之间断，也少让「的」「了」落在行首；末行不剩孤零零一个字。</p>
     </td>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/latin-dark.svg"><img src="https://raw.githubusercontent.com/Cosmosuperbaka/paizi/main/docs/images/latin-light.svg" alt="浏览器排的英文词距忽大忽小，排字断开一个长词，词距均匀"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/latin-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/latin-light.svg" alt="浏览器排的英文词距忽大忽小，排字断开一个长词，词距均匀"></picture>
       <p><b>西文会断词</b><br>长词按音节断开，补上连字符；词距动多少，字母之间也跟着分担一点，不再忽大忽小。</p>
     </td>
   </tr>
@@ -69,8 +70,6 @@
 - **跟着页面变。** 换宽、改字、增删段落、字体到齐、图片载入，都会自己重排。
 
 ## 用起来
-
-> 还没有发布到 npm。想先用，克隆下来运行 `pnpm install && pnpm pack`，把得到的 `paizi-0.1.0.tgz` 装进你的项目。
 
 ```sh
 npm install paizi
@@ -116,7 +115,7 @@ createTypesetter({ hyphenate }).watch(document.body, 'article p, article li');
 
 | 入口                  | 内容               | gzip 之后 |
 | --------------------- | ------------------ | --------- |
-| `paizi/dom`           | 接管页面，含算法   | 约 26 KB  |
+| `paizi/dom`           | 接管页面，含算法   | 约 27 KB  |
 | `paizi`               | 只有算法           | 约 16 KB  |
 | `paizi/hyphens/en-us` | 英文断词表，可不要 | 约 17 KB  |
 
