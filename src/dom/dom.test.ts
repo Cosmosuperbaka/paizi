@@ -79,12 +79,59 @@ describe('读取', () => {
 		[{ fontVariantLigatures: 'no-common-ligatures' }, '"calt"', []],
 		[{ fontVariantLigatures: 'no-contextual' }, '"liga", "clig"', ['fi']],
 		[{ fontVariantLigatures: 'none' }, '', []],
+		[
+			{ fontVariantLigatures: 'discretionary-ligatures historical-ligatures' },
+			'"liga", "clig", "calt", "dlig", "hlig"',
+			['fi'],
+		],
+		[
+			{ fontVariantLigatures: 'no-discretionary-ligatures no-historical-ligatures' },
+			'"liga", "clig", "calt"',
+			['fi'],
+		],
+		[{ textRendering: 'optimizespeed' }, '', []],
 		[{ letterSpacing: '1px' }, '', []],
 	])('动字距时要写明的合字特性，页面写着 %o', (style, features, ligatures) => {
 		expect(read('first', [['p', style]])).toMatchObject({
 			features: [features],
 			fragments: [{ ligatures }],
 		});
+	});
+	it('段首的字单独放大过，多占的宽度记在它前面；浮动的不接管', () => {
+		const start = (html: string, own: Record<string, string>, strong = {}) => {
+			const fake = page(),
+				element = paragraph(html),
+				{ style: plain } = fake.layout;
+			fake.layout.style = (node, name) =>
+				name === '::first-letter'
+					? ({ ...plain(node, name), ...own } as CSSStyleDeclaration)
+					: plain(node, name);
+			for (const node of element.querySelectorAll('b')) fake.styles.set(node, strong);
+			const source = readSource(element, plain(element), fake.layout);
+			return typeof source === 'string' ? source : source.fragments;
+		};
+		const enlarged = (width: number) => [{ kind: 'edge', side: 'start', width }, { kind: 'text' }];
+		expect(start('甲乙', { fontSize: '30px' })).toMatchObject(enlarged(20));
+		expect(start(' （甲）乙', { fontSize: '30px' })).toMatchObject(enlarged(60));
+		expect(start('甲乙', { marginRight: '4px', letterSpacing: '1px' })).toMatchObject(enlarged(5));
+		expect(start('<b>甲</b>乙', { fontSize: '30px' })).toMatchObject([
+			{ kind: 'edge', width: 0 },
+			...enlarged(20),
+			{ kind: 'edge' },
+			{ kind: 'text' },
+		]);
+		// 段首是图片，::first-letter 就不作数；没有单独改过的，行内元素自己的字号不算。
+		expect(start('<img width="9">甲', { fontSize: '30px' })).toMatchObject([
+			{ kind: 'atom' },
+			{ kind: 'text' },
+		]);
+		expect(start('<b>甲</b>', {}, { fontSize: '14px' })).toHaveLength(3);
+		expect(start('甲', { cssFloat: 'left' })).toBe('float');
+	});
+	it('首字母大写的文字里，西文的词不拆开', () => {
+		const [piece] = fragments('first', [['p', { textTransform: 'capitalize' }]]);
+		expect(piece).toMatchObject({ whole: true });
+		expect(fragments('first')[0]).not.toHaveProperty('whole');
 	});
 	it('页面自带的字距、词距与不换行带进片段', () => {
 		const list = fragments('甲<span>乙</span><span>丙</span>', [
@@ -368,6 +415,27 @@ describe('按实际版面校正', () => {
 		expect(engine.inspect(first)?.error).toBeLessThan(1e-3);
 		engine.typeset([second]);
 		expect(engine.inspect(second)).toMatchObject({ rounds: 0 });
+	});
+	it('段首放大的字照样对齐，量到的宽度不记到别处同一个字的头上', () => {
+		const { engine } = setup({}, { drift: (text) => (text === 'office' ? -2 : 0) });
+		const first = paragraph('去 office 的路上遇到一只橘猫，它跟了我大半条街。', 105),
+			second = paragraph('它一路跟着我，去了邮局，又去了菜场，天黑才回去。', 105);
+		first.dataset.firstLetter = '30';
+		engine.typeset([first]);
+		expect(engine.inspect(first)).toMatchObject({ status: 'set', rounds: 1 });
+		expect(engine.inspect(first)?.error).toBeLessThan(1e-3);
+		engine.typeset([second]);
+		expect(engine.inspect(second)).toMatchObject({ status: 'set', rounds: 0 });
+	});
+	it('首字母大写的文字拆开来量不准，不拿来校正', () => {
+		const fake = page({ drift: (text) => (text === 'office' ? -2 : 0) }),
+			element = paragraph('去 office 的路上遇到一只橘猫，它跟了我大半条街。');
+		fake.styles.set(element, { textTransform: 'capitalize' });
+		fake.layout.textWidths = (spans) => spans.map(() => 1);
+		const engine = controller({}, fake.layout);
+		engine.typeset([element]);
+		expect(engine.inspect(element)?.error).toBeLessThan(0.2);
+		expect(lines(element)).toHaveLength(3);
 	});
 	it('不是字宽造成的误差按行补偿', () => {
 		const fake = page();
@@ -1312,10 +1380,34 @@ describe('浏览器量宽', () => {
 		expect(measured.at(-2)).toBe('n\u200d15');
 		expect(layout.font(upper)).toBe(layout.font({ ...upper }));
 	});
+	it('首字母大写和浏览器认同样的词头', () => {
+		const measured: string[] = [];
+		const context = {
+			measureText(text: string) {
+				measured.push(text);
+				return { width: text.length };
+			},
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+		const font = browserLayout().font({ ...key, lang: 'en', transform: 'capitalize' });
+		for (const [text, shown] of [
+			['it’ll', 'It’ll'],
+			['’tis', '’Tis'],
+			['“well-known”', '“Well-Known”'],
+			['spoke—fancy', 'Spoke—Fancy'],
+			['3rd', '3rd'],
+			['foo_bar', 'Foo_bar'],
+			['ab·cd', 'Ab·cd'],
+			['e\u0301lan', 'E\u0301lan'],
+		] as const) {
+			font.measure(text, 16);
+			expect(measured.at(-1), text).toContain(shown);
+		}
+	});
 	it.each([
 		['给了字距就不再合字', true],
 		['给了字距照样合字', false],
-	])('认出字体里的连字：画布%s', (_, apart) => {
+	])('认出字体里的连字，改成大写的看大写字母：画布%s', (_, apart) => {
 		// 合成的 fi 比两个字母窄 0.5。
 		class Canvas {
 			letterSpacing = '0px';
@@ -1328,7 +1420,9 @@ describe('浏览器量宽', () => {
 		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
 			() => new Canvas() as never,
 		);
-		expect(browserLayout().traits(key)).toEqual({ ligatures: ['ffi', 'fi'], rigid: false });
+		const layout = browserLayout();
+		expect(layout.traits(key)).toEqual({ ligatures: ['ffi', 'fi'], rigid: false });
+		expect(layout.traits({ ...key, transform: 'uppercase' }).ligatures).toEqual([]);
 	});
 	it('字母的宽度全是整像素时，当作不能落在小数位置上', () => {
 		let step = 1;

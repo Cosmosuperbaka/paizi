@@ -275,8 +275,9 @@ describe('引号与破折号的语境', () => {
 		expect(natural('don’t')).toBeCloseTo(15 + 2.5 + 5);
 		expect(natural('他don’t')).toBeCloseTo(10 + 2 + 15 + 2.5 + 5);
 		expect(natural('他说“ok”呀')).toBeCloseTo(20 + 10 + 10 + 10 + 10);
-		// 代码按等宽排，一格也不动。
+		// 代码按等宽排，一格也不动；不能拆开的词，撇号也不动。
 		expect(natural('a “ok”', { code: true })).toBeCloseTo(5 + 3 + 10 + 10 + 10);
+		expect(natural('don’t', { whole: true })).toBeCloseTo(15 + 10 + 5);
 		const { runs } = lay([text('the “ok” is', broad)]).lines[0]!;
 		// 只有引号自己各包一层，词还留在原来的文字里。
 		expect(runs.map(({ start, end }) => [start.offset, end.offset])).toEqual([
@@ -584,6 +585,7 @@ describe('断行的取舍', () => {
 		for (const value of ['fooBarBaz', 'a.b/cdef', 'well-known'])
 			expect(rules(value), value).not.toContain('断词');
 		expect(rules('typography', { code: true })).not.toContain('断词');
+		expect(rules('typography', { whole: true })).not.toContain('断词');
 	});
 	it('分隔符后的断点只给长词，协议与首尾一两个字符不拆', () => {
 		expect(

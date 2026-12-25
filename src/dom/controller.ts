@@ -248,7 +248,14 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		const uses = items.map(({ element, state }) => {
 			const ids: string[] = [];
 			const scale = element.offsetWidth ? layout.box(element).width / element.offsetWidth : 1;
+			// 段首单独改过样子的字，量到的宽度不能记到别处同一个字的头上；首字母大写的词拆开以后，
+			// 有的浏览器认错词头，量到的也不准。
+			let initial = !!state.source?.initial;
 			for (const { text, style, start } of state.prepared ? measuredUnits(state.prepared) : []) {
+				if (initial || style.whole) {
+					initial &&= !/[^\p{P}]/u.test(text);
+					continue;
+				}
 				const key = cacheKey(style),
 					id = `${key}/${text}`,
 					node = state.source?.nodes[start.fragment],

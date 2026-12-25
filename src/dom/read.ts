@@ -11,6 +11,8 @@ export interface Source {
 	floats: HTMLElement[];
 	/** 自成一块、里面可以自己折行的元素：行内块、浮动、绝对定位的浮层。 */
 	boxes: HTMLElement[];
+	/** 段首的字由 ::first-letter 单独改过样子。 */
+	initial: boolean;
 }
 /** 引擎排不了的结构。这些段落保持浏览器原来的排法。 */
 export type SkipReason =
@@ -122,11 +124,14 @@ const fontKey = (style: CSSStyleDeclaration, lang: string): FontKey => ({
 	transform: style.textTransform || 'none',
 });
 
+/** 行内的盒左右各边合计多宽。 */
+const sides = (style: CSSStyleDeclaration) =>
+	pixels(style.marginLeft) + startEdge(style) + endEdge(style) + pixels(style.marginRight);
+
 /** 行内元素前后由样式生成的内容占多宽，例如外链后面的小箭头。文字按它自己的字体量。 */
 function generatedWidth(style: CSSStyleDeclaration, layout: Layout, lang: string) {
 	if (!generates(style)) return 0;
-	const around =
-		pixels(style.marginLeft) + startEdge(style) + endEdge(style) + pixels(style.marginRight);
+	const around = sides(style);
 	if (style.display !== 'inline') return around + contentWidth(style);
 	// 斜杠后面是给读屏的替代文字，不显示。
 	const [shown = ''] = style.content.split(/ \/ (?=(?:"[^"]*"\s*)+$)/u);
@@ -142,15 +147,25 @@ function generatedWidth(style: CSSStyleDeclaration, layout: Layout, lang: string
 
 const common = '"liga"';
 /**
- * 浏览器遇到字距就不再合字。一段里有的行动了字距、有的没有，fi 就会时合时分，所以把默认开着的
+ * 浏览器遇到字距就不再合字。一段里有的行动了字距、有的没有，fi 就会时合时分，所以把页面开着的
  * 合字特性写明。页面自己给了字距、关了连字的，听页面的。
  */
-function joining(style: CSSStyleDeclaration) {
-	const { fontVariantLigatures: variant = 'normal', fontFeatureSettings: own = 'normal' } = style;
-	if (pixels(style.letterSpacing) || variant === 'none') return '';
+function joining(style: CSSStyleDeclaration, layout: Layout) {
+	const { fontVariantLigatures = 'normal', fontFeatureSettings: own = 'normal' } = style,
+		variants = fontVariantLigatures.split(' ');
+	if (
+		pixels(style.letterSpacing) ||
+		fontVariantLigatures === 'none' ||
+		(layout.hasty && /optimizespeed/iu.test(style.textRendering))
+	)
+		return '';
 	return [
-		!variant.includes('no-common') && !/"liga" (?:0|off)/u.test(own) && `${common}, "clig"`,
-		!variant.includes('no-contextual') && '"calt"',
+		!variants.includes('no-common-ligatures') &&
+			!/"liga" (?:0|off)/u.test(own) &&
+			`${common}, "clig"`,
+		!variants.includes('no-contextual') && '"calt"',
+		variants.includes('discretionary-ligatures') && '"dlig"',
+		variants.includes('historical-ligatures') && '"hlig"',
 		// 同一项写了两次，后面的作数。
 		own !== 'normal' && own,
 	]
@@ -178,7 +193,25 @@ export function readSource(
 	if (!/^(?:block|list-item|flow-root|table-cell|table-caption|inline-block)$/u.test(style.display))
 		return 'display';
 	if (style.direction !== 'ltr' || style.writingMode !== 'horizontal-tb') return 'direction';
-	const source: Source = { fragments: [], nodes: [], features: [], floats: [], boxes: [] };
+	const source: Source = {
+		fragments: [],
+		nodes: [],
+		features: [],
+		floats: [],
+		boxes: [],
+		initial: false,
+	};
+	/** 段首的字比照着段落自己的样子排多占多宽。浮动的把几行都挤窄，不算。 */
+	function enlarged(letter: string, lang: string) {
+		const initial = layout.style(element, '::first-letter');
+		if (initial.cssFloat !== 'none') return;
+		const [now = 0, plain = 0] = [initial, style].map(
+			(from) =>
+				layout.font(fontKey(from, lang)).measure(letter, pixels(from.fontSize)) +
+				pixels(from.letterSpacing) * letter.length,
+		);
+		return now + sides(initial) - plain;
+	}
 	let text = '',
 		nowrap = 0;
 	function add(node: ChildNode, piece: Fragment, features = '') {
@@ -199,7 +232,7 @@ export function readSource(
 			size = pixels(computed.fontSize),
 			tracking = pixels(computed.letterSpacing),
 			spacing = pixels(computed.wordSpacing),
-			features = joining(computed);
+			features = joining(computed, layout);
 		let known: Traits | undefined;
 		/** 只有西文段落用得着，问到了才量。逐个字母都要问，量过就记在手边。 */
 		function traits() {
@@ -209,6 +242,15 @@ export function readSource(
 		for (const node of parent.childNodes) {
 			if (node instanceof Text) {
 				if (!node.length) continue;
+				// 紧挨着的标点也归 ::first-letter 管。
+				const letter = !text.trim() && /[^\s\p{P}]/u.test(node.data);
+				if (letter) {
+					const [lead = ''] = /\p{P}*[^\s\p{P}]\p{P}*/u.exec(node.data) ?? [],
+						width = enlarged(lead, context.lang);
+					if (width === undefined) return 'float';
+					source.initial = Math.abs(width) > 1e-3;
+					if (source.initial) add(node, { kind: 'edge', side: 'start', width, barrier: false });
+				}
 				text += node.data;
 				const piece: TextFragment = {
 					kind: 'text',
@@ -217,6 +259,7 @@ export function readSource(
 					font,
 					lang: context.lang,
 					...(context.code && { code: true }),
+					...(computed.textTransform === 'capitalize' && { whole: true }),
 					...(context.nowrap && { nowrap: context.nowrap }),
 					...(tracking && { tracking }),
 					...(spacing && { spacing }),

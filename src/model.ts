@@ -28,6 +28,11 @@ export interface TextFragment {
 	ligatures?: readonly string[];
 	/** 字形只能落在整像素上。零点几像素的字距到了屏幕上时有时无，这样的字不动字距。 */
 	rigid?: boolean;
+	/**
+	 * 西文的词不能拆开：不断词，撇号也不单独收窄。首字母改成大写的文字是这样，一拆开，浏览器把后
+	 * 半截的头一个字母也改成大写。
+	 */
+	whole?: boolean;
 	/** 行内代码：不挤标点、不加中西间距、不断词。 */
 	code?: boolean;
 }

@@ -44,7 +44,7 @@ export type Traits = Required<Pick<TextFragment, 'ligatures' | 'rigid'>>;
 
 /** 页面几何的唯一入口，测试里可以整个替换。 */
 export interface Layout {
-	style(element: Element, pseudo?: '::before' | '::after'): CSSStyleDeclaration;
+	style(element: Element, pseudo?: '::before' | '::after' | '::first-letter'): CSSStyleDeclaration;
 	box(element: Element): Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 	/** 行内元素可能已经折行，按各段外框相加。 */
 	atomWidth(element: Element): number;
@@ -54,6 +54,8 @@ export interface Layout {
 	/** 标点的墨迹占字宽的哪一段。 */
 	ink(key: FontKey): Inks;
 	traits(key: FontKey): Traits;
+	/** 写了 text-rendering: optimizeSpeed 就不合字。Firefox 不理会这个值，照样合。 */
+	readonly hasty: boolean;
 	/** 各段文字在页面里的实际宽度。同一节点里的几段要按先后排列，不能重叠。 */
 	textWidths(spans: readonly TextSpan[]): number[];
 	/** 浏览器自己排的第一行占到哪里，wrapped 表示后面还有别的行。 */
@@ -77,18 +79,21 @@ const strong = /[\p{L}--\p{Script=Common}]/v;
 const leads = ['', 'n\u200d', '中\u200d'];
 const samples = ['—', '0123456789'];
 const convertible = '—“”‘’';
-/** 字体里常见的连字，长的在前。 */
-const ligatures = 'ffi ffl fft ffj ff fi fl ft fj fb fh fk tt ti Th'.split(' ');
+/** 字体默认会合成的字母，长的在前。 */
+const ligatures =
+	'ffi ffl fft ffb ffh ffk ffj tti ttf ff fi fl ft fb fh fk fj tt ti tf rt ry rx rv rf Th Qu'.split(
+		' ',
+	);
 /** 字面通常只在半边、可以收掉另半边空白的标点。 */
 const sided = OPENING + CLOSING + PAUSE + STOP;
 
+/** 一个词的第一个字母。撇号、间隔点、下划线与软连字符都在词的里面。 */
+const initials = /(?<![\p{L}\p{M}\p{N}_]|[\p{L}\p{M}\p{N}]['’·\u00ad])\p{L}/gu;
 function transformed(text: string, transform: string, lang: string) {
 	if (transform === 'uppercase') return text.toLocaleUpperCase(lang || undefined);
 	if (transform === 'lowercase') return text.toLocaleLowerCase(lang || undefined);
 	if (transform === 'capitalize')
-		return text.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, before: string, letter: string) =>
-			before.concat(letter.toLocaleUpperCase(lang || undefined)),
-		);
+		return text.replace(initials, (letter) => letter.toLocaleUpperCase(lang || undefined));
 	return text;
 }
 
@@ -195,7 +200,9 @@ export function browserLayout(): Layout {
 		const context = document.createElement('canvas').getContext('2d');
 		if (!context) return result;
 		choose(context, key);
-		const measure = (text: string) => context.measureText(text).width,
+		// 改成大写的段落，合不合字看的是大写字母。
+		const upper = key.transform === 'uppercase',
+			measure = (text: string) => context.measureText(upper ? text.toUpperCase() : text).width,
 			plain = ligatures.map(measure);
 		result.rigid = [...'aeimnorstw'].every((letter) => Number.isInteger(measure(letter)));
 		context.letterSpacing = '1px';
@@ -282,6 +289,7 @@ export function browserLayout(): Layout {
 		fullWidth: (key) => shape(key).fullWidth,
 		ink,
 		traits,
+		hasty: !CSS.supports('-moz-appearance', 'none'),
 		textWidths(spans) {
 			// WebKit 只对完整的文字节点给出带小数的外框，节点里的一段会取整到整像素。
 			// 所以先逐段拆开，一起量完再接回去。

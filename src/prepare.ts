@@ -110,7 +110,7 @@ const BEARING = 0.05;
 function narrow(a: Section, i: number, m: Metrics) {
 	const char = a.text[i]!,
 		style = a.style[i];
-	if (char === '—' || !style || style.code) return;
+	if (char === '—' || !style || style.code || style.whole) return;
 	const width = m(char, style);
 	if (width < style.size * 0.98) return;
 	const ink = style.ink?.[char],

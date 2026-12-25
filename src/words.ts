@@ -138,7 +138,7 @@ const closing = /^[)\]"'”’,.;:!?…—]$/u;
 export function hyphenPoints(a: Section, hyphenate: PrepareOptions['hyphenate']) {
 	const n = a.text.length;
 	for (let i = 0; i < n; ) {
-		if (a.kind[i] !== K.word || a.style[i]?.code) {
+		if (a.kind[i] !== K.word || a.style[i]?.code || a.style[i]?.whole) {
 			i++;
 			continue;
 		}

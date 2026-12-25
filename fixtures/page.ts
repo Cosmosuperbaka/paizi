@@ -24,8 +24,9 @@ const lineHeight = 20;
  * 没有真实版面时的替身：按写回以后的节点、类名与行内样式，逐字算出每一行的行尾位置，
  * 规则与浏览器一致，不经过引擎内部的数据。段落从上到下紧挨着摞起来，floats 是它们之外的
  * 浮动；段首自己的浮动用 data-width 写宽度、data-lines 写挡几行；data-tall 写这个元素把
- * 所在的行撑到多高；data-before、data-after 是样式在元素前后生成的文字；data-lag 写过期时
- * 比原样多折出几行，真实的浏览器里文字拆成几截以后偶尔会这样。
+ * 所在的行撑到多高；data-before、data-after 是样式在元素前后生成的文字，data-first-letter
+ * 写段首的字用多大的字号；data-lag 写过期时比原样多折出几行，真实的浏览器里文字拆成几截以后
+ * 偶尔会这样。
  */
 export function page(
 	options: {
@@ -100,11 +101,18 @@ export function page(
 			...own(element),
 		}) as unknown as CSSStyleDeclaration;
 	const indent = (paragraph: Element) => px(style(paragraph).textIndent);
-	/** 样式生成的内容，写在 data-before 与 data-after 里。 */
-	const pseudo = (element: Element, name: '::before' | '::after') => {
-		const content = element.getAttribute(`data-${name.slice(2)}`);
-		const { fontSize } = style(element);
-		return { ...style(document.body), fontSize, content: content ? `"${content}"` : 'none' };
+	const pseudo = (element: Element, name: '::before' | '::after' | '::first-letter') => {
+		const given = element.getAttribute(`data-${name.slice(2)}`),
+			{ fontSize, letterSpacing } = style(element),
+			plain = { ...style(document.body), fontSize, letterSpacing };
+		if (name === '::first-letter') return { ...plain, ...(given && { fontSize: `${given}px` }) };
+		return { ...plain, content: given ? `"${given}"` : 'none' };
+	};
+	/** 段首的字单独改过字号以后多占多宽。 */
+	const enlarged = (paragraph: Element) => {
+		const [letter = ''] = /[^\s\p{P}]/u.exec(paragraph.textContent) ?? [],
+			now = face.measure(letter, px(pseudo(paragraph, '::first-letter').fontSize));
+		return now - face.measure(letter, px(style(paragraph).fontSize));
 	};
 	const generated = (element: Element, name: 'before' | 'after') =>
 		width(element.getAttribute(`data-${name}`) ?? '', px(style(element).fontSize));
@@ -114,7 +122,7 @@ export function page(
 	function content(paragraph: Element): Row[] {
 		const result: Row[] = [];
 		const float = paragraph.querySelector('[data-lines]');
-		let total = 0,
+		let total = enlarged(paragraph),
 			height = lineHeight,
 			pending: number | undefined,
 			started = false;
@@ -281,10 +289,16 @@ export function page(
 		fullWidth: () => face.fullWidth,
 		ink: () => face.ink,
 		traits: () => ({ ligatures, rigid: false }),
+		hasty: true,
 		textWidths: (spans) =>
-			spans.map(({ node, start, end }) =>
-				advance(node.data.slice(start, end), px(style(node.parentElement as Element).fontSize)),
-			),
+			spans.map(({ node, start, end }) => {
+				const paragraph = node.parentElement?.closest('p'),
+					first = paragraph?.textContent.startsWith(node.data) && !start;
+				return (
+					advance(node.data.slice(start, end), px(style(node.parentElement as Element).fontSize)) +
+					(first ? enlarged(paragraph as Element) : 0)
+				);
+			}),
 		firstRow(paragraph) {
 			const [line] = content(paragraph),
 				[span] = spans(paragraph, [0]);
