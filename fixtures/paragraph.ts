@@ -84,25 +84,28 @@ export function paragraph({ int, next, pick }: Random, length = 6 + int(9)): Fra
 
 /**
  * 照浏览器的算法重算一行的宽度，不碰引擎内部的数据：逐字取宽，加上所在串的字距、词距与前边距；
- * 一个连字只有一份字距，连续空白折成一个，行首行尾的空白收掉。
+ * 一个连字只有一份字距，连续空白折成一个，行首行尾的空白收掉。各处空白的起止记进 blanks。
  */
-export function rendered(plan: Plan, line: Line) {
+export function rendered(plan: Plan, line: Line, blanks: [start: number, end: number][] = []) {
 	const { fragments } = plan;
 	let total = 0,
 		// 还没决定要不要显示的空白：行尾的会被收掉，连续几个只留第一个。
 		pending: number | undefined,
 		started = false;
+	/** 要画东西了，前面攒着的空白才算数。 */
+	const show = () => {
+		if (pending !== undefined) blanks.push([total, total + pending]);
+		total += pending ?? 0;
+		pending = undefined;
+		started = true;
+	};
 	const from = line.start.fragment,
 		to = line.end.offset ? line.end.fragment : line.end.fragment - 1;
 	for (let f = from; f <= to; f++) {
 		const item = fragments[f];
 		if (!item) continue;
 		if (item.kind === 'atom' || item.kind === 'edge') {
-			if (item.kind === 'atom') {
-				total += pending ?? 0;
-				pending = undefined;
-				started = true;
-			}
+			if (item.kind === 'atom') show();
 			total += item.width;
 		}
 		if (item.kind !== 'text') continue;
@@ -122,9 +125,7 @@ export function rendered(plan: Plan, line: Line) {
 					pending ??= item.font.measure(' ', item.size) + (run?.word ?? 0) + (run?.letter ?? 0);
 				continue;
 			}
-			total += pending ?? 0;
-			pending = undefined;
-			started = true;
+			show();
 			total += run?.fullWidth ? item.size : item.font.measure(char, item.size);
 			if (i >= glyph) {
 				total += run?.letter ?? 0;

@@ -46,17 +46,17 @@ exports[`标题均衡、说明文字左齐 2`] = `
 exports[`英文段落按西文的规矩断行、断词 1`] = `
 "〔The␠river␠had␠been␠rising␠since字+0.18词+4.43〕␠↵  272.14/300  松 +0.97  价 0.92
 〔early␠Tuesday,␠and␠by␠evening␠the字+0.02词+0.11〕␠↵  298.89/300  松 +0.02  价 0.92
-〔lanterns␠along␠the␠embankment字+0.18词+4.3〕␠↵  281.77/300  松 +0.94  价 1.71
+〔lanterns␠along␠the␠embankment字+0.18词+4.3〕␠↵  281.77/300  松 +0.94  价 1.69
 〔were␠reflected␠twice:␠once␠in␠the字+0.18词+1.57〕␠↵  286.09/300  松 +0.35  价 0.42
-〔water␠and␠once␠in␠the␠wet␠concate字-0.03词-0.2〕‐↵  302.31/300  松 -0.04  挤 1.21/0/0/0  价 0.48  断词
+〔water␠and␠once␠in␠the␠wet␠concate字-0.03词-0.2〕‐↵  302.31/300  松 -0.04  挤 1.21/0/0/0  价 0.49  断词
 nation␠of␠paving␠stones.¶  205.98/300  松 0  价 0"
 `;
 
 exports[`英文段落按西文的规矩断行、断词 2`] = `
 "〔The␠river␠had␠been␠rising␠since字+0.18词+4.43〕␠↵  272.14/300  松 +0.97  价 0.92
 〔early␠Tuesday,␠and␠by␠evening␠the字+0.02词+0.11〕␠↵  298.89/300  松 +0.02  价 0.92
-〔lanterns␠along␠the␠embankment字+0.18词+4.3〕␠↵  281.77/300  松 +0.94  价 1.71
+〔lanterns␠along␠the␠embankment字+0.18词+4.3〕␠↵  281.77/300  松 +0.94  价 1.69
 were␠reflected␠twice:␠once␠in␠↵  253.1/300  松 0  价 6.7
-〔the␠water␠and␠once␠in␠the␠wet字+0.18词+5.93〕␠↵  259.11/300  松 +1.29  价 2.17
-〔concatenation␠of␠paving␠stones.字+0.1词+0.69〕¶  274.45/300  松 +0.15  价 0.02"
+〔the␠water␠and␠once␠in␠the␠wet字+0.18词+5.93〕␠↵  259.11/300  松 +1.29  价 2.16
+〔concatenation␠of␠paving␠stones.字+0.1词+0.69〕¶  274.45/300  松 +0.15  价 0"
 `;

@@ -451,6 +451,11 @@ const evident = 0.1;
 const hollow = 0.2;
 /** 行内西文字形合计的字号。 */
 const lettering = (g: Geometry, s: number, e: number) => g.glyphs[e]! - g.glyphs[s]! - g.lead[s]!;
+/** 行内可以拉开的空合计多宽。前缀和相减会剩一点残差，只有一个词的行要算成没有空。 */
+function openness(g: Geometry, s: number, e: number) {
+	const air = g.air[e]! - g.air[s]! - g.seam[s]!;
+	return air > 1e-6 ? air : 0;
+}
 
 /**
  * 把余量摊到各缝，返回相对放宽。西文行的字距跟着词距一起动，词距放宽到 full 时字距用满，
@@ -485,7 +490,7 @@ export function evaluate(
 		(a.leftBarrier[s] || (a.kind[s] === K.open && !head) ? 0 : g.outStart[s]!) -
 		(a.rightBarrier[end] || g.hyphen[e] ? 0 : g.outEnd[end]!) +
 		g.hyphen[e]!;
-	const air = g.air[e]! - g.air[s]! - g.seam[s]!,
+	const air = openness(g, s, e),
 		letters = lettering(g, s, e) * tone.tracking,
 		{ caps, ratios } = out,
 		need = natural - width;
@@ -550,7 +555,7 @@ export function evaluate(
 		} else if (last) out.ragged = slack > q.tolerance;
 		else if (slack > q.tolerance) {
 			// 拉满与留白各有代价，取便宜的一种；两者都随空余递增，合起来仍然单调。
-			const x = air > 0 ? stretch(slack, air, letters, g.full) : Infinity,
+			const x = stretch(slack, air, letters, g.full),
 				stretched = x * x * x,
 				blank = slack / Math.max(width, 1),
 				[fixed, slope] = tone.shortfall,
@@ -594,13 +599,15 @@ export interface Shape {
 function overlap(g: Geometry, upper: Shape, lower: Shape) {
 	const place = (line: Shape, index: number) => {
 		const i = g.spaces[index]!,
-			x = Math.max(line.x, -1);
+			x = Math.max(line.x, -1),
+			tracking = g.tone.tracking * Math.min(1, Math.max(-1, x / g.full));
 		const left =
 			g.natural[i]! -
 			g.natural[line.s]! -
 			g.joint[line.s]! +
-			x * (g.air[i]! - g.air[line.s]! - g.seam[line.s]!);
-		return [left, left + g.gap[i]! + x * g.seam[i]!] as const;
+			x * (g.air[i]! - g.air[line.s]! - g.seam[line.s]!) +
+			tracking * lettering(g, line.s, i);
+		return [left, left + g.gap[i]! + x * g.seam[i]! + tracking * g.lead[i]!] as const;
 	};
 	let i = g.spaceIndex[upper.s + 1]!,
 		j = g.spaceIndex[lower.s + 1]!,
@@ -731,7 +738,7 @@ export function materialize(
 		nudge = nudged < 0 ? 0 : correction;
 	evaluate(g, s, e, width - (correction - nudge), goal, out);
 	const { a, p, tone } = g,
-		air = g.air[e]! - g.air[s]! - g.seam[s]!,
+		air = openness(g, s, e),
 		locate = (n: number) => position(p.offsets, n);
 	const letters = lettering(g, s, e),
 		{ ratios } = out,
@@ -743,7 +750,9 @@ export function materialize(
 		out.tracking = Math.min(1, out.looseness / g.full);
 	}
 	let loose = Math.max(0, out.looseness),
-		tracking = fixed ?? (letters ? tone.tracking * out.tracking : 0);
+		tracking = letters ? tone.tracking * out.tracking : 0;
+	// 补偿让这一行改成不拉满，字距就跟着去掉；只有一个词的行没有词距可调，也只能动字距。
+	if (fixed !== undefined && air && !out.ragged) tracking = fixed;
 	// 字距取到 1/60 px 的整数倍：有的浏览器按这个精度保存长度，一行几十个字母会积出明显的误差。
 	// 取整差出来的归词距，没有词距可调的行就不取整。末行没有拉满，往小里取，免得冒出版心。
 	const words = tidy(out.caps[0] - tone.tracking * letters),
@@ -752,8 +761,8 @@ export function materialize(
 	if (loose ? air > 0 : words > 0) tracking = round(tracking * step) / step;
 	const tracked = tracking * letters;
 	if (follows) out.used = out.natural + loose * air + tracked;
-	else if (loose) loose = (out.used - out.natural - tracked) / air;
-	if (ratios[0]) ratios[0] = words > 0 ? (ratios[0] * out.caps[0] + tracked) / words : 0;
+	else if (ratios[0]) ratios[0] = words > 0 ? (ratios[0] * out.caps[0] + tracked) / words : 0;
+	else if (air && (loose || tracked)) loose = (out.used - out.natural - tracked) / air;
 	const left = new Float64Array(e - s),
 		right = new Float64Array(e - s);
 	const trimmed = (i: number, side: 'left' | 'right') =>

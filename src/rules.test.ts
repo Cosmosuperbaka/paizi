@@ -702,6 +702,43 @@ describe('西文的松紧', () => {
 				.lines)
 				expect(tracking).toBe(0);
 	});
+	it('河流按画出来的词距位置算，字母分担的那份也算进去', () => {
+		let shifted = 0;
+		for (let width = 900; width < 1500; width += 61) {
+			const plan = lay([text(words, { size: 100 })], width, {
+				// 只留河流一项，按像素计。
+				parameters: {
+					protrusion: 0,
+					latin: { contrast: 0, repeatStart: 0, repeatEnd: 0, river: 100 },
+				},
+			});
+			const blanks = plan.lines.map((line) => {
+				const list: [number, number][] = [];
+				rendered(plan, line, list);
+				return list;
+			});
+			plan.lines.forEach((line, i) => {
+				if (!i) return;
+				let overlap = 0;
+				for (const [a, b] of blanks[i - 1]!)
+					for (const [c, d] of blanks[i]!) overlap += Math.max(0, Math.min(b, d) - Math.max(a, c));
+				expect(Math.abs(line.pairCost - overlap)).toBeLessThan(0.1);
+				if (overlap && line.tracking) shifted++;
+			});
+		}
+		expect(shifted).toBeGreaterThan(5);
+	});
+	it('只有一个词的行，差一点就满的靠字距拉满，前面是什么字都一样', () => {
+		const lines = ['', 'a ', 'the river ', 'and yet more ', 'still and yet more '].map((before) => {
+			const plan = lay([text(`${before}internationalization and`, { size: 18.3 })], 184.5);
+			return plan.lines.find((_, i) => rows(plan)[i] === 'internationalization ')!;
+		});
+		for (const { used, available, tracking, cost } of lines) {
+			expect(used).toBe(available);
+			expect(tracking).toBeCloseTo(lines[0]!.tracking, 9);
+			expect(cost).toBeCloseTo(lines[0]!.cost, 9);
+		}
+	});
 	it('末行跟着上一行放宽时，不会冒出版心', () => {
 		for (let width = 60; width < 400; width += 0.7)
 			for (const { used, available } of lay(words, width).lines)

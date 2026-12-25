@@ -112,6 +112,38 @@ it('随机段落：各行首尾相接，按浏览器的算法重算的行宽与�
 	}
 });
 
+it('西文补偿以后行宽仍和规划一致，拉满翻成留白、只有一个词的行也一样', () => {
+	const source = random(5),
+		words = ['of', 'the river', 'lantern,', 'typography', 'internationalization', 'embankment'];
+	let flipped = 0,
+		alone = 0;
+	for (let i = 0; i < 1500; i++) {
+		const value = Array.from({ length: 6 + source.int(9) }, () => source.pick(words)).join(' '),
+			prepared = prepareParagraph([text(value, { size: 18 })]),
+			widths = 120 + source.next() * 400,
+			before = planParagraph(prepared, { widths }),
+			// 有的差额正好等于余量，这一行就从拉满变成刚好放满。
+			corrections = before.lines.map(({ available, natural }) =>
+				i % 5 ? (source.next() - 0.5) * 2 : available - natural,
+			);
+		const after = planParagraph(prepared, { widths }, { keep: before, corrections });
+		after.lines.slice(0, -1).forEach((line, n) => {
+			const last = before.lines[n]!;
+			if (line.overflow || last.overflow) return;
+			if (last.used === last.available && line.used < line.available - 1) {
+				flipped++;
+				expect(line.tracking).toBe(0);
+			}
+			if (line.tracking && !value.slice(line.start.offset, line.end.offset - 1).includes(' '))
+				alone++;
+			const error = rendered(after, line) - line.outdent - (line.used - corrections[n]!);
+			expect(Math.abs(error), `第 ${i} 段第 ${n} 行`).toBeLessThan(0.021);
+		});
+	}
+	expect(flipped).toBeGreaterThan(5);
+	expect(alone).toBeGreaterThan(5);
+});
+
 it('实测差额写回后断行不变，宽度按差额收回', () => {
 	const prepared = prepareParagraph([
 		text(
