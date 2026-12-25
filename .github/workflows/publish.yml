@@ -5,7 +5,7 @@ name: 发布
 # 两天内要发成一次，否则作废。
 on:
   push:
-    tags: ['v*']
+    tags: ["v*"]
 
 # 不取消正在跑的：发到一半不能停。
 concurrency:
