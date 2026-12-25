@@ -9,7 +9,8 @@ import {
 	type Shape,
 } from './line.ts';
 import type { Fragment, LayoutOptions, Line, Plan, PrepareOptions } from './model.ts';
-import { joined, type Paragraph, position, readParagraph } from './prepare.ts';
+import { type Paragraph, readParagraph } from './prepare.ts';
+import { joined, position } from './section.ts';
 
 const data = Symbol('排版准备结果');
 /** 准备好的段落，里面是什么只有规划时用得到。 */

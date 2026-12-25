@@ -5,28 +5,14 @@ import {
 	defaults,
 	type Fragment,
 	type Parameters,
-	type Position,
 	type PrepareOptions,
 	type TextFragment,
 } from './model.ts';
 import * as punct from './punctuation.ts';
+import { joined, K, position, Section } from './section.ts';
+import * as western from './western.ts';
 import { hyphenPoints, wordInteriors } from './words.ts';
 
-export const K = {
-	word: 0,
-	han: 1,
-	open: 2,
-	close: 3,
-	pause: 4,
-	stop: 5,
-	dot: 6,
-	pair: 7,
-	connector: 8,
-	symbol: 9,
-	atom: 10,
-	nbsp: 11,
-	emoji: 12,
-} as const;
 const wide =
 	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30ff\uff01-\uff60]/u;
 const ideograph = /[\p{L}\p{N}]/u;
@@ -52,53 +38,6 @@ function classify(s: string, full = false) {
 	if (s === '\u00a0') return K.nbsp;
 	if (/[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(s)) return K.emoji;
 	return K.word;
-}
-
-/** 按列存储，一个下标对应一个可见字素或原子盒；间距和控制符属于右侧字素之前的接缝。 */
-export class Section {
-	text: string[] = [];
-	kind: number[] = [];
-	style: (TextFragment | undefined)[] = [];
-	at: number[] = [];
-	end: number[] = [];
-	cut: number[] = [];
-	width: number[] = [];
-	before: number[] = [];
-	after: number[] = [];
-	leftBarrier: boolean[] = [];
-	rightBarrier: boolean[] = [];
-	space: number[] = [];
-	spaceEnd: number[] = [];
-	spaceStyle: (TextFragment | undefined)[] = [];
-	control: string[] = [];
-	attached: boolean[] = [];
-	/** 需要字体特性才能变成全宽的弯引号与破折号。 */
-	full: boolean[] = [];
-	/** 西文里的弯引号左右各要收掉多少空白，只有字体画成一个字宽的才有。 */
-	blank: (readonly [start: number, end: number] | undefined)[] = [];
-	rule: string[] = [];
-	wordLike: boolean[] = [];
-	/** 字素之前有软连字符。 */
-	soft: boolean[] = [];
-	/** 接缝两边的亲疏：1 在汉语词内，2 后一字附在前一个词上，3 前一字靠在后一个词上。 */
-	inner: number[] = [];
-	/** 词内可断处两侧的字偶距，在这里折行就没有了。 */
-	kern: number[] = [];
-	/** 量宽时的分段：一个词或一个字，供渲染端按实际版面复核。 */
-	units: [start: number, end: number][] = [];
-	begin = 0;
-	limit = 0;
-	hard = false;
-}
-export function position(offsets: readonly number[], index: number): Position {
-	let lo = 0,
-		hi = offsets.length - 1;
-	while (lo < hi) {
-		const mid = (lo + hi + 1) >>> 1;
-		if (offsets[mid]! <= index) lo = mid;
-		else hi = mid - 1;
-	}
-	return { fragment: lo, offset: index - offsets[lo]! };
 }
 
 /** 西文里的弯引号每侧留几个字宽。各家西文字体大多在这上下。 */
@@ -204,15 +143,6 @@ function quotes(a: Section, distance: (from: number, to: number) => number, m: M
 }
 /** 不补连字符就能断开的西文接缝，两侧分别量宽。 */
 const splits = new Set(['分隔符', '大小写交界', '断词']);
-export function joined(a: Section, i: number) {
-	return (
-		i > 0 &&
-		a.space[i] === -1 &&
-		!a.control[i]?.includes('\u200b') &&
-		!a.leftBarrier[i] &&
-		!a.rightBarrier[i - 1]
-	);
-}
 /**
  * 西文按整词、成对的破折号与省略号按对塑形，字偶与连字都算在内。词里能断开的地方量到那里的
  * 前缀，余下的差额摊给各字母，断词处也够准。
@@ -317,16 +247,16 @@ function boundaries(a: Section) {
 		else if (/[\u2060\ufeff]/u.test(a.control[i]!)) rule = '黏字符';
 		else if (
 			continuous &&
-			((digit.test(left) && (digit.test(right) || punct.NUMBER_SUFFIX.includes(right))) ||
+			((digit.test(left) && (digit.test(right) || western.NUMBER_SUFFIX.includes(right))) ||
 				((currency.test(left) ||
-					punct.NUMBER_SIGN.includes(left) ||
-					(punct.NUMBER_SEPARATOR.includes(left) &&
+					western.NUMBER_SIGN.includes(left) ||
+					(western.NUMBER_SEPARATOR.includes(left) &&
 						digit.test(a.text[i - 2] ?? '') &&
 						joined(a, i - 1))) &&
 					digit.test(right)))
 		)
 			rule = '数字组合';
-		else if (lk === K.open || punct.ASCII_NO_END.includes(left) || quote[i - 1]! & FRONT)
+		else if (lk === K.open || western.ASCII_NO_END.includes(left) || quote[i - 1]! & FRONT)
 			rule = '避尾';
 		else if (
 			rk === K.close ||
@@ -334,7 +264,7 @@ function boundaries(a: Section) {
 			rk === K.stop ||
 			rk === K.dot ||
 			rk === K.connector ||
-			punct.ASCII_NO_START.includes(right) ||
+			western.ASCII_NO_START.includes(right) ||
 			quote[i]! & BACK
 		)
 			rule = '避头';
@@ -347,8 +277,8 @@ function boundaries(a: Section) {
 			)
 				rule = '协议分隔';
 			else if (
-				punct.WORD_BREAK_AFTER.includes(left) ||
-				(punct.WESTERN_DASH.includes(left) && right !== left)
+				western.WORD_BREAK_AFTER.includes(left) ||
+				(western.WESTERN_DASH.includes(left) && right !== left)
 			)
 				rule = '分隔符';
 			else if (a.style[i]?.code && /^\p{Ll}/u.test(left) && /^\p{Lu}/u.test(right))
@@ -373,7 +303,7 @@ function separators(a: Section) {
 			while (end < a.text.length && a.kind[end] === K.word && joined(a, end)) end++;
 			for (let j = i + 1; j < end; j++) {
 				if (!splits.has(a.rule[j]!)) continue;
-				const dash = a.text[j - 1] === '-' || punct.WESTERN_DASH.includes(a.text[j - 1]!);
+				const dash = a.text[j - 1] === '-' || western.WESTERN_DASH.includes(a.text[j - 1]!);
 				if ((end - i < 10 && !dash) || j - i < 3 || end - j < 2) a.rule[j] = '紧急拆词';
 			}
 		}

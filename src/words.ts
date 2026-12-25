@@ -1,6 +1,6 @@
 /** biome-ignore-all lint/style/noNonNullAssertion: 列下标由同一次切分或已检查的区间给出。 */
 import type { PrepareOptions } from './model.ts';
-import { joined, K, type Section } from './prepare.ts';
+import { joined, K, type Section } from './section.ts';
 
 /** 附在前一个词后面的单字：助词、语气词与方位词。落到行首就和它所附的词分在了两行。 */
 const enclitics = '的地得了着过们吗呢吧啊呀嘛啦么上下里内外中时于';

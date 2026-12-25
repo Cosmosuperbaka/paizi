@@ -1,13 +1,14 @@
 /** biome-ignore-all lint/style/noNonNullAssertion: 列下标由同一次切分或已检查的区间给出。 */
 import type { Line, Mode, Position, Run, TextFragment, Tone } from './model.ts';
-import { K, type Paragraph, position, type Section } from './prepare.ts';
+import type { Paragraph } from './prepare.ts';
+import { K, position, type Section } from './section.ts';
 import {
 	ASCII_NO_END,
 	ASCII_NO_START,
 	ASCII_POINT,
 	PROTRUDE_END,
 	PROTRUDE_START,
-} from './punctuation.ts';
+} from './western.ts';
 
 const cjk = (k: number) => k >= K.han && k <= K.symbol;
 const bracket = (k: number) => k >= K.open && k <= K.stop;

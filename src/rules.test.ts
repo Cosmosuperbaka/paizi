@@ -25,7 +25,8 @@ import {
 } from './index.ts';
 import { Geometry } from './line.ts';
 import { measuredUnits } from './planner.ts';
-import { K, readParagraph } from './prepare.ts';
+import { readParagraph } from './prepare.ts';
+import { K } from './section.ts';
 
 const near = (value: number) => expect.closeTo(value, 6);
 const section = (value: string, extra = {}) => readParagraph([text(value, extra)], {}).sections[0]!;
