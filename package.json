@@ -1,6 +1,6 @@
 {
 	"name": "paizi",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "网页上的中西文段落排版：整段一起断行，标点挤压、避头尾、中西间距、西文断词，写进页面以后再按实际版面校正",
 	"keywords": [
 		"typesetting",
