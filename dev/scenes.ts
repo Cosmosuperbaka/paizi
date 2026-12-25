@@ -240,6 +240,8 @@ await perform(
 				'The river keeps its own time, and nobody on the bank has ever managed to hurry it along.';
 			document.querySelector('main')?.append(element);
 		});
+		// 没人拿着的字体对象会被 WebKit 回收，再取时换成新的，老字体不能因此被当成刚到的。
+		await tab.requestGC();
 		for (const release of held.splice(0)) release();
 		assert.deepEqual(redone(await step('字体到了')), ['late'], name);
 		// 中文网页字体拆成许多份，用到哪份才下载哪份。后来的一份到了，别的段落不该跟着动。

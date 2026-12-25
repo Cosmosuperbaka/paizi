@@ -50,8 +50,8 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 	/** 这一帧里改了内容、已经当场重排过的段落。 */
 	const fresh = new Set<HTMLElement>();
 	const { fonts } = root.ownerDocument ?? document;
-	/** 已经知道到了的字体。 */
-	const arrived = new WeakSet<FontFace>();
+	/** 已经知道到了的字体。要一直拿着：WebKit 会回收没人拿着的字体对象，再取时换成新的，就认不出来了。 */
+	const arrived = new Set<FontFace>();
 	let frame = 0,
 		timer = 0,
 		next = 0,
