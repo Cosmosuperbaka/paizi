@@ -1,4 +1,3 @@
-export type Root = Document | ShadowRoot | HTMLElement;
 const margin = 480;
 const firstBatch = 24;
 /** 远处的段落最多等多少毫秒。页面上一直有动画时，等不到一段真正的空闲。 */
@@ -14,17 +13,20 @@ interface Engine {
 	/** 先交还给浏览器折行，等着重排。 */
 	expire(element: HTMLElement): void;
 	/** 上一次排这一段时的宽高。 */
-	size(element: HTMLElement): { width: number; height?: number } | undefined;
+	size(element: HTMLElement): { width: number; height?: number; stale?: boolean } | undefined;
 	/** 段内的图片、公式换了大小。 */
 	resized(element: HTMLElement): boolean;
 	/** 旁边的浮动和排的时候不一样了的段落。float 是刚出现或刚变了大小的浮动。 */
 	moved(elements: Iterable<HTMLElement>, float?: Element): HTMLElement[];
-	/** 新到的字体如果用在排过的段落里，就丢掉量过的字宽并返回 true。 */
-	forget(families: string[]): boolean;
+	/** 按这些字体量过的字宽全部作废。这些段落里有用到它们的，就返回 true。 */
+	forget(elements: Iterable<HTMLElement>, families: readonly string[]): boolean;
 }
 const own = '.pz-run,.pz-break,.pz-pin,.pz-rows';
-/** 计算样式里的尺寸只写到千分位，观察器给的是原数，差这一丝不算变。版面的最小单位是 1/64 像素。 */
-const differs = (a: number, b: number) => Math.abs(a - b) > 0.01;
+/**
+ * 计算样式里的内边距与边框是原值，版面把它们各自取整到 1/64 像素，左右四处合起来差不到 1/16，
+ * 不算变。
+ */
+const differs = (a: number, b: number) => Math.abs(a - b) > 1 / 16;
 const floats = (element: Element) => getComputedStyle(element).cssFloat !== 'none';
 
 /** 等着排的段落。budget 是一次最多占用几毫秒，limit 是照这个时间一次能排多少字。 */
@@ -34,7 +36,7 @@ interface Lane {
 	limit: number;
 }
 
-export function watch(root: Root, selector: string, engine: Engine) {
+export function watch(root: Document | ShadowRoot | HTMLElement, selector: string, engine: Engine) {
 	if ((root.ownerDocument ?? root) !== document)
 		throw new TypeError('paizi：watch 只能跟踪当前窗口的文档，别的窗口要在它自己的脚本里调用。');
 	const { batch } = engine;
@@ -47,11 +49,19 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		root instanceof Document ? root.body : root instanceof ShadowRoot ? root.host : root;
 	/** 这一帧里改了内容、已经当场重排过的段落。 */
 	const fresh = new Set<HTMLElement>();
+	const { fonts } = root.ownerDocument ?? document;
+	/** 已经知道到了的字体。 */
+	const arrived = new WeakSet<FontFace>();
 	let frame = 0,
 		timer = 0,
 		next = 0,
+		pause = 0,
 		/** 远处的从什么时候开始等。 */
-		since = 0;
+		since = 0,
+		/** 正等着字体到齐。 */
+		loading = false,
+		/** 这次回调里动过段落。 */
+		moving = false;
 	function run(lane: Lane) {
 		const { queue, budget, limit } = lane,
 			elements: HTMLElement[] = [];
@@ -75,6 +85,14 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		schedule();
 	}
 	function schedule() {
+		// Safari 的字体到了也不发通知，只能等它说都到齐了。
+		if (!loading && fonts.status === 'loading') {
+			loading = true;
+			fonts.ready.then(() => {
+				loading = false;
+				refresh();
+			});
+		}
 		if (urgent.queue.size) {
 			if (!frame)
 				frame = requestAnimationFrame(() => {
@@ -121,13 +139,32 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		},
 		{ rootMargin: `${margin}px` },
 	);
+	/** 观察器上次报来的大小。等着重排的段落由浏览器自己折行，和排好的各记各的。 */
+	const settled = new WeakMap<Element, DOMRectReadOnly>(),
+		handed = new WeakMap<Element, DOMRectReadOnly>();
+	/**
+	 * 和上次报来的一样。有的段落量出来总和计算样式差一点，例如表格里的、放大过的，而重新观察
+	 * 一定会再报一遍，不认出来就会每帧重来，停不下来。
+	 */
+	function known(
+		element: Element,
+		rect: DOMRectReadOnly,
+		sizes: WeakMap<Element, DOMRectReadOnly>,
+	) {
+		const last = sizes.get(element);
+		if (last && !differs(last.width, rect.width) && !differs(last.height, rect.height)) return true;
+		sizes.set(element, rect);
+		return false;
+	}
 	const resize = new ResizeObserver((entries) => {
 		const changed: HTMLElement[] = [];
+		moving = false;
 		for (const { target, contentRect } of entries) {
 			const element = target as HTMLElement,
 				last = managed.has(element) && engine.size(element);
 			// 收起来的段落没有大小，展开以后还是原来的宽度就不必重排。
 			if (!last || !contentRect.width) continue;
+			if (known(element, contentRect, last.stale ? handed : settled)) continue;
 			if (differs(last.width, contentRect.width)) expire(element);
 			else if (last.height !== undefined && differs(last.height, contentRect.height)) {
 				expire(element);
@@ -136,9 +173,20 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		}
 		prompt(changed);
 		follow();
+		// 段落在回调里变了高矮，这一帧里报不完，浏览器就往窗口抛一个错误，开发工具和监控都当成出错。
+		// 先停下，下一帧再接着看：重新观察总会先报一次眼下的大小，中间变过的漏不掉。
+		if (moving) {
+			resize.disconnect();
+			pause ||= requestAnimationFrame(() => {
+				pause = 0;
+				for (const element of managed.keys()) resize.observe(element);
+				resize.observe(whole);
+			});
+		}
 		schedule();
 	});
 	function expire(element: HTMLElement) {
+		moving = true;
 		engine.expire(element);
 		enqueue(element);
 	}
@@ -259,22 +307,29 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		floated.forEach(follow);
 		schedule();
 	});
+	/** 上次以后才到的字体。各家的通知有的不发、有的不说是哪几个，一律自己对照。 */
+	function arrivals() {
+		const fresh = [...fonts].filter((face) => face.status === 'loaded' && !arrived.has(face));
+		for (const face of fresh) arrived.add(face);
+		return fresh.map(({ family }) => family.replace(/^["']|["']$/gu, ''));
+	}
+	/** 正文字体晚到时，先前按回退字体量的宽度全部作废；公式的字体晚到，只重排变了宽的段落。 */
+	function refresh() {
+		const families = arrivals();
+		if (!families.length) return;
+		const all = engine.forget(managed.keys(), families);
+		const changed = [...managed.keys()].filter((element) => all || engine.resized(element));
+		changed.forEach(expire);
+		if (!all) prompt(changed);
+		schedule();
+	}
 	root.querySelectorAll<HTMLElement>(selector).forEach(add);
 	prompt([...managed.keys()]);
 	mutations.observe(root, { subtree: true, childList: true, characterData: true });
 	resize.observe(whole);
 	for (const type of ['load', 'error']) root.addEventListener(type, loaded, true);
 	schedule();
-	const fonts = (root.ownerDocument ?? document).fonts;
-	const refresh = (event: Event) => {
-		const { fontfaces = [] } = event as Partial<FontFaceSetLoadEvent>;
-		// 正文字体晚到时，先前按回退字体量的宽度全部作废；公式的字体晚到，只重排变了宽的段落。
-		const all = engine.forget(fontfaces.map(({ family }) => family.replace(/^["']|["']$/gu, '')));
-		const changed = [...managed.keys()].filter((element) => all || engine.resized(element));
-		changed.forEach(expire);
-		if (!all) prompt(changed);
-		schedule();
-	};
+	arrivals();
 	fonts.addEventListener('loadingdone', refresh);
 	return () => {
 		fonts.removeEventListener('loadingdone', refresh);
@@ -284,6 +339,7 @@ export function watch(root: Root, selector: string, engine: Engine) {
 		intersection.disconnect();
 		cancelAnimationFrame(frame);
 		cancelAnimationFrame(next);
+		cancelAnimationFrame(pause);
 		if (window.cancelIdleCallback) window.cancelIdleCallback(timer);
 		else clearTimeout(timer);
 		engine.free(managed.keys());

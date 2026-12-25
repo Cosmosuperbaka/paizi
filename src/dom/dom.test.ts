@@ -659,38 +659,57 @@ describe('选区', () => {
 function observers() {
 	type Callback = (entries: unknown[]) => void;
 	const callbacks: Record<string, Callback> = {};
-	const observed = new Set<Element>();
-	const stub = (name: string) =>
+	const lists = { intersection: new Set<Element>(), resize: new Set<Element>() };
+	const stub = (name: keyof typeof lists) =>
 		class {
 			constructor(callback: Callback) {
 				callbacks[name] = callback;
 			}
 			observe(element: Element) {
-				observed.add(element);
+				lists[name].add(element);
 			}
 			unobserve(element: Element) {
-				observed.delete(element);
+				lists[name].delete(element);
 			}
 			disconnect() {
-				observed.clear();
+				lists[name].clear();
 			}
 		};
 	vi.stubGlobal('IntersectionObserver', stub('intersection'));
 	vi.stubGlobal('ResizeObserver', stub('resize'));
 	const frames: (() => void)[] = [],
 		idles: (() => void)[] = [];
-	vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run));
-	vi.stubGlobal('cancelAnimationFrame', () => undefined);
+	const cancelled = new Set<number>();
+	let count = 0;
+	vi.stubGlobal('requestAnimationFrame', (run: () => void) => {
+		const id = ++count;
+		frames.push(() => {
+			if (!cancelled.has(id)) run();
+		});
+		return id;
+	});
+	vi.stubGlobal('cancelAnimationFrame', (id: number) => cancelled.add(id));
 	window.requestIdleCallback = ((run: (deadline: IdleDeadline) => void) =>
 		idles.push(() => run({ didTimeout: true, timeRemaining: () => 10 }))) as never;
 	window.cancelIdleCallback = () => undefined;
-	const fonts = new EventTarget();
+	const fonts = Object.assign(new EventTarget(), {
+		faces: [] as { family: string; status: string }[],
+		status: 'loaded',
+		ready: Promise.resolve(),
+		*[Symbol.iterator]() {
+			yield* this.faces;
+		},
+	});
 	Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
 	const drain = (queue: (() => void)[]) => {
 		while (queue.length) queue.shift()?.();
 	};
 	return {
-		observed,
+		get observed() {
+			return new Set([...lists.intersection, ...lists.resize]);
+		},
+		/** 正看着大小的那些。 */
+		sized: lists.resize,
 		frame: () => drain(frames),
 		idle: () => drain(idles),
 		show: (target: Element, isIntersecting = true) =>
@@ -701,12 +720,25 @@ function observers() {
 		},
 		size: (target: Element, width: number, height: number) =>
 			callbacks.resize?.([{ target, contentRect: { width, height } }]),
-		load: (...families: string[]) =>
-			fonts.dispatchEvent(
-				Object.assign(new Event('loadingdone'), {
-					fontfaces: families.map((family) => ({ family })),
-				}),
-			),
+		load(...families: string[]) {
+			fonts.faces.push(...families.map((family) => ({ family, status: 'loaded' })));
+			fonts.dispatchEvent(new Event('loadingdone'));
+		},
+		/** 像 Safari 那样，字体到了不发通知，只兑现 ready。先调用一次开始加载，返回的函数让它到齐。 */
+		silent(family: string) {
+			const face = { family, status: 'loading' };
+			fonts.faces.push(face);
+			fonts.status = 'loading';
+			let done = () => {};
+			fonts.ready = new Promise((resolve) => {
+				done = resolve;
+			});
+			return async () => {
+				face.status = fonts.status = 'loaded';
+				done();
+				await fonts.ready;
+			};
+		},
 	};
 }
 const mutated = () => new Promise((resolve) => setTimeout(resolve));
@@ -1080,7 +1112,7 @@ describe('跟踪', () => {
 		const stop = engine.watch(document, 'p');
 		events.width(element, 105.3125);
 		expect(element.dataset.pz).toBe('set');
-		events.width(element, 105.328125);
+		events.width(element, 105.4);
 		expect(element.dataset.pz).toBe('stale');
 		stop();
 	});
@@ -1128,7 +1160,7 @@ describe('跟踪', () => {
 	});
 	it('段内的图片、公式换了大小，或者字号变了，当场重排', () => {
 		const events = observers(),
-			{ engine, styles } = setup();
+			{ engine, styles, layout } = setup();
 		const element = paragraph(`${story}<img width="0">${story}`),
 			image = element.querySelector('img') as HTMLImageElement;
 		place(element, 100);
@@ -1152,6 +1184,10 @@ describe('跟踪', () => {
 		check(() => loaded('error'));
 		image.width = 30;
 		check(() => events.load('Formula'));
+		// 通知又来一遍，没有新到的字体就不必再量。
+		const atomWidth = vi.spyOn(layout, 'atomWidth');
+		events.load();
+		expect(atomWidth).not.toHaveBeenCalled();
 		const count = check(() => {
 			styles.set(element, { fontSize: '12px' });
 			events.size(element, 105, 500);
@@ -1213,15 +1249,133 @@ describe('跟踪', () => {
 			{ engine } = setup();
 		const element = paragraph();
 		place(element, 100);
+		events.load('Song');
 		const stop = engine.watch(document, 'p');
 		events.show(element);
 		events.frame();
+		// 一开始就在的不算晚到。
 		events.load('Icons');
 		expect(element.dataset.pz).toBe('set');
 		events.load('"Song"');
 		expect(element.dataset.pz).toBe('stale');
 		events.frame();
+		// 同一个字体只算一次。
+		events.load('Icons');
 		expect(element.dataset.pz).toBe('set');
+		stop();
+	});
+	it('字体到了却不发通知，等它说到齐了照样重排', async () => {
+		const events = observers(),
+			{ engine } = setup();
+		const arrive = events.silent('Song');
+		const element = paragraph();
+		place(element, 100);
+		const stop = engine.watch(document, 'p');
+		expect(element.dataset.pz).toBe('set');
+		await arrive();
+		expect(element.dataset.pz).toBe('stale');
+		events.frame();
+		expect(element.dataset.pz).toBe('set');
+		// 停了以后才到，不再动它。
+		const late = events.silent('Song');
+		events.width(element, 84);
+		stop();
+		await late();
+		events.frame();
+		expect(element.dataset.pz).toBeUndefined();
+	});
+	it('一个排版器跟踪着几处，字体晚到时都重排', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const boxes = [1, 2].map(() => {
+			const box = document.createElement('section');
+			document.body.append(box);
+			const element = paragraph();
+			box.append(element);
+			place(element, 100);
+			return { box, element };
+		});
+		const stops = boxes.map(({ box }) => engine.watch(box, 'p'));
+		events.load('Song');
+		expect(boxes.map(({ element }) => element.dataset.pz)).toEqual(['stale', 'stale']);
+		for (const stop of stops) stop();
+	});
+	it('没在跟踪的段落量过的字宽，字体到了也作废', () => {
+		const events = observers(),
+			{ engine, layout } = setup();
+		const box = document.createElement('section');
+		document.body.append(box);
+		const element = paragraph();
+		engine.typeset([element]);
+		const stop = engine.watch(box, 'p');
+		const forget = vi.spyOn(layout, 'forget');
+		events.load('Icons');
+		expect(forget).not.toHaveBeenCalled();
+		events.load('Song');
+		expect(forget).toHaveBeenCalledOnce();
+		expect(element.dataset.pz).toBe('set');
+		stop();
+	});
+	it('尺寸通知里动过段落就先停下观察，下一帧接着看', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const element = paragraph();
+		place(element, 100);
+		const stop = engine.watch(document, 'p');
+		const all = new Set(events.sized);
+		expect(all.has(element)).toBe(true);
+		events.width(element, 105);
+		expect(events.sized).toEqual(all);
+		events.width(element, 84);
+		expect(events.sized.size).toBe(0);
+		events.frame();
+		expect(events.sized).toEqual(all);
+		events.width(element, 105);
+		stop();
+		events.frame();
+		expect(events.sized.size).toBe(0);
+	});
+	it('量出来总和计算样式差一点的段落，只多排一次，不会每帧重来', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const element = paragraph();
+		place(element, 100);
+		const stop = engine.watch(document, 'p');
+		const { height = 0 } = element.getBoundingClientRect();
+		// 差一丝的不算。
+		events.size(element, 105.04, height);
+		expect(element.dataset.pz).toBe('set');
+		events.size(element, 106, height);
+		expect(element.dataset.pz).toBe('stale');
+		events.frame();
+		// 恢复观察时又报一遍。
+		const { plan } = engine.inspect(element) ?? {};
+		events.size(element, 106, height);
+		expect(element.dataset.pz).toBe('set');
+		expect(engine.inspect(element)?.plan).toBe(plan);
+		expect(events.sized.has(element)).toBe(true);
+		stop();
+	});
+	it('选着字的时候换宽，等着重排的那一段不会每帧重来', () => {
+		const events = observers(),
+			{ engine } = setup();
+		const element = paragraph();
+		place(element, 100);
+		const stop = engine.watch(document, 'p');
+		select(element);
+		events.width(element, 84);
+		events.frame();
+		expect(element.dataset.pz).toBe('stale');
+		// 交还给浏览器以后高矮变了，记下来，下一遍一样就不再停。
+		events.size(element, 84, 300);
+		expect(events.sized.size).toBe(0);
+		events.frame();
+		events.size(element, 84, 300);
+		expect(events.sized.has(element)).toBe(true);
+		select();
+		events.frame();
+		expect(element.dataset.pz).toBe('set');
+		expect(engine.inspect(element)?.plan?.lines[0]?.available).toBe(84);
 		stop();
 	});
 	it('选区离开后按最新的宽度排', () => {

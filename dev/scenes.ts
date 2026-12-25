@@ -1,10 +1,12 @@
 /**
  * 在真实浏览器里走一遍页面自己会变的情形：旁边浮动的图片晚到、段内的图片晚到、展开与收起、
- * 改字号、换宽。每一步都核对没有字压在图上、没有行冒出版心，该重排的重排了，不该动的没动。
+ * 改字号、换宽、字体晚到。每一步都核对没有字压在图上、没有行冒出版心，该重排的重排了，不该动的
+ * 没动，页面也没有冒出报错，排好以后也不再每帧空转。
  *
  *   node dev/scenes.ts [chrome firefox webkit] [--shot=目录]
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { head, perform } from './stage.ts';
@@ -24,6 +26,7 @@ p{margin:0 0 1em;text-align:justify;text-indent:2em}
 figure{float:right;margin:.4em 0 .4em 1em}
 figure img{display:block}
 .note{float:right;clear:right;width:180px;margin-right:-220px;font-size:14px;line-height:1.6;text-indent:0;color:#a33}
+@font-face{font-family:"Late";src:url(/late.woff2)}
 ul{padding:0}
 li{text-align:justify;list-style:none}
 li::before{content:"一、";color:#a33}
@@ -49,8 +52,80 @@ interface Look {
 	/** 和上一次看的时候是同一次排版。 */
 	kept: boolean;
 }
-/** 图片先扣着不给，等页面排好了再放行。 */
+/** 图片与字体先扣着不给，等页面排好了再放行。 */
 let held: (() => void)[] = [];
+/** 版面和计算样式对不上、或者排好前后宽度不同的几种地方。排好以后要安静下来，不能每帧重来。 */
+const still = `<!doctype html><html lang="zh-CN"><title>安静</title>${head}<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px}
+main{width:560px;font:17px/2 "Song",serif}
+p,li,td{text-align:justify}
+ul{padding:0;list-style:none}
+li{padding-left:1.1em}
+#part{width:61.3%;padding:0 .37em;border:.7px solid}
+.wrap{display:flex;flex-wrap:wrap}
+.zoom{zoom:1.3}
+</style><main>
+<p id="plain">${story}</p>
+<ul><li id="item">${story}</li></ul>
+<p id="part">${story}</p>
+<table><tr><td id="cell">${story}</td><td>旁边一格</td></tr></table>
+<div class="wrap"><p id="flex">${story}</p></div>
+<div class="zoom"><p id="zoomed">${story}</p></div>
+<p id="chosen">${story}</p>
+<p id="shared">${story}</p>
+</main></html>`;
+const scaled = browsers.filter((name) => /^chrom\w+$/u.test(name)).map((name) => `${name}@1.1`);
+await perform([...browsers, ...scaled], still, async (tab, name, origin) => {
+	await tab.goto(origin);
+	await tab.evaluate(async () => {
+		const url = '/engine.js';
+		const { createTypesetter } = await import(url);
+		await document.fonts.ready;
+		createTypesetter().watch(document, 'p,li,td');
+		// 后来的排版器碰上别人接管着的段落。
+		createTypesetter().watch(document, '#shared');
+	});
+	/** 等安静下来，再数四百毫秒里请求了几帧，还有哪些段落没排好。 */
+	async function quiet() {
+		// WebKit 放开选区以后偶尔不再给帧，不带引擎的页面也这样，鼠标动一下才接着画。
+		for (let step = 0; step < 9; step++) {
+			await tab.mouse.move(4, 4 + (step % 2));
+			await tab.waitForTimeout(100);
+		}
+		return tab.evaluate(async () => {
+			let frames = 0;
+			const { requestAnimationFrame: request } = window;
+			window.requestAnimationFrame = (run) => {
+				frames++;
+				return request(run);
+			};
+			await new Promise((resolve) => setTimeout(resolve, 400));
+			window.requestAnimationFrame = request;
+			const unset = [...document.querySelectorAll<HTMLElement>('p,li,td[id]')]
+				.filter(({ dataset }) => dataset.pz !== 'set')
+				.map(({ id }) => id);
+			return { frames, unset };
+		});
+	}
+	const first = await quiet();
+	// 选着字的那一段要等选区离开，等的时候也不能空转。
+	await tab.evaluate(() => {
+		document.getSelection()?.selectAllChildren(document.querySelector('#chosen') as Element);
+		(document.querySelector('main') as HTMLElement).style.width = '470px';
+	});
+	const selected = await quiet();
+	await tab.evaluate(() => document.getSelection()?.removeAllRanges());
+	const seen = { first, selected, last: await quiet() };
+	const settled = { frames: 0, unset: [] };
+	assert.deepEqual(
+		seen,
+		{ first: settled, selected: { frames: 0, unset: ['chosen'] }, last: settled },
+		name,
+	);
+	console.log(`${name}：排好以后没有空转`);
+});
+
 await perform(
 	browsers,
 	page,
@@ -59,6 +134,8 @@ await perform(
 		await tab.goto(origin, { waitUntil: 'commit' });
 		await tab.waitForSelector('#last');
 		await tab.evaluate(async () => {
+			const errors: string[] = [];
+			window.addEventListener('error', ({ message }) => errors.push(message));
 			const url = '/engine.js';
 			const { createTypesetter } = await import(url);
 			await document.fonts.load('18px "Song"', '风');
@@ -68,6 +145,7 @@ await perform(
 			const float = document.querySelector('figure') as HTMLElement;
 			const plans = new Map<Element, unknown>();
 			Object.assign(window, {
+				errors,
 				look: () =>
 					[...document.querySelectorAll<HTMLElement>('p,li')].map((element) => {
 						const { status, reason, plan } = typesetter.inspect(element) ?? {};
@@ -153,9 +231,31 @@ await perform(
 		});
 		const removed = await step('拿走图片', () => document.querySelector('figure')?.remove());
 		assert.deepEqual(narrow(removed), [], name);
+		await step('加一段，它的字体还没到', () => {
+			const element = document.createElement('p');
+			element.id = 'late';
+			element.lang = 'en';
+			element.style.fontFamily = '"Late","Song",serif';
+			element.textContent =
+				'The river keeps its own time, and nobody on the bank has ever managed to hurry it along.';
+			document.querySelector('main')?.append(element);
+		});
+		for (const release of held.splice(0)) release();
+		assert(redone(await step('字体到了')).includes('late'), name);
+		assert.deepEqual(
+			await tab.evaluate(() => (window as unknown as { errors: string[] }).errors),
+			[],
+			`${name}：页面冒出报错`,
+		);
 		console.log(`${name}：都对`);
 	},
 	({ pathname, searchParams: query }, send) => {
+		if (pathname === '/late.woff2') {
+			held.push(() =>
+				send('font/woff2', readFileSync(join(import.meta.dirname, 'fonts/mono-400.woff2'))),
+			);
+			return true;
+		}
 		if (pathname !== '/slow.svg') return false;
 		held.push(() =>
 			send(

@@ -28,11 +28,14 @@ import {
 	startEdge,
 } from './read.ts';
 import { dress } from './split.ts';
-import { type Root, watch } from './watch.ts';
+import { watch } from './watch.ts';
 import { type Owned, owner, scrub, write } from './write.ts';
 
 export interface TypesetterOptions {
-	/** 段落没有用 data-typeset 指定时的排法，默认两端对齐。可以按元素分别决定。 */
+	/**
+	 * 段落没有用 data-typeset 指定时的排法，默认两端对齐。可以按元素分别决定。居中、靠右的段落
+	 * 不拉满，justify 自动换成 ragged。
+	 */
 	mode?: Mode | ((element: HTMLElement) => Mode);
 	parameters?: ParameterOverrides;
 	/** 西文断词，返回词内可断处的下标。省略时只认软连字符。 */
@@ -53,13 +56,14 @@ export interface Inspection {
 export interface Typesetter {
 	/** 立刻排好这些段落。已经排过的先还原再重读，内容改过也用它。 */
 	typeset(elements: Iterable<HTMLElement>): void;
-	/** 还原成引擎动手之前的样子。 */
+	/** 还原成引擎动手之前的样子。正在跟踪的段落从此不动它，再调一次 typeset 才接着跟踪。 */
 	reset(elements: Iterable<HTMLElement>): void;
 	/**
 	 * 跟踪范围内符合选择器的段落：先排视口附近，换宽、改字、增删、字体到齐、图片载入后自动重排。
 	 * 只能跟踪当前窗口的文档。返回的函数停止跟踪并还原。
 	 */
-	watch(root: Root, selector: string): () => void;
+	watch(root: Document | ShadowRoot | HTMLElement, selector: string): () => void;
+	/** 这一段排得怎么样。没有交给它、或者还没轮到的段落返回 undefined。 */
 	inspect(element: HTMLElement): Inspection | undefined;
 }
 
@@ -652,16 +656,20 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 						},
 					);
 				},
-				forget(families) {
-					const used = [...measureCache.keys()].some((key) =>
-						families.some((family) => key.includes(family)),
+				forget(elements, families) {
+					const late = (id: string) => families.some((family) => id.includes(family));
+					// 几处跟踪会各来问一次，丢过的不必再丢。
+					if ([...measureCache.keys()].some(late)) {
+						measureCache = new Map();
+						verified = new Set();
+						layout.forget();
+						epoch++;
+					}
+					return [...elements].some((element) =>
+						states
+							.get(element)
+							?.source?.fragments.some((item) => item.kind === 'text' && late(item.font.id)),
 					);
-					if (!used) return false;
-					measureCache = new Map();
-					verified = new Set();
-					layout.forget();
-					epoch++;
-					return true;
 				},
 			}),
 		inspect(element) {
