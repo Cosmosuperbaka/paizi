@@ -1,4 +1,4 @@
-import { observe, unobserve } from './resize.ts';
+import { track } from './resize.ts';
 
 const margin = 480;
 const firstBatch = 24;
@@ -216,7 +216,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		enqueue(element);
 		engine.hold(element);
 		intersection.observe(element);
-		observe(element, sized);
+		sizes.add(element);
 	}
 	/**
 	 * 赶在画出来之前排好，不先闪一下浏览器自己排的样子：不多时一次读写，多了只先排首屏附近，
@@ -287,7 +287,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 			for (const element of managed.keys()) {
 				if (root.contains(element)) continue;
 				intersection.unobserve(element);
-				unobserve(element, sized);
+				sizes.remove(element);
 				drop(element);
 				for (const set of [managed, inside]) set.delete(element);
 				engine.free([element]);
@@ -317,10 +317,10 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		prompt(changed);
 		schedule();
 	}
+	const sizes = track(whole, sized);
 	root.querySelectorAll<HTMLElement>(selector).forEach(add);
 	prompt([...managed.keys()]);
 	mutations.observe(root, { subtree: true, childList: true, characterData: true });
-	observe(whole, sized);
 	for (const type of ['load', 'error']) root.addEventListener(type, loaded, true);
 	schedule();
 	arrivals();
@@ -329,7 +329,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		fonts.removeEventListener('loadingdone', refresh);
 		for (const type of ['load', 'error']) root.removeEventListener(type, loaded, true);
 		mutations.disconnect();
-		for (const element of [whole, ...managed.keys()]) unobserve(element, sized);
+		sizes.stop();
 		intersection.disconnect();
 		cancelAnimationFrame(frame);
 		cancelAnimationFrame(next);

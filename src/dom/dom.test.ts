@@ -1349,16 +1349,18 @@ describe('跟踪', () => {
 			title.className = 'title';
 			const first = setup(options).engine,
 				second = setup().engine;
-			const { body } = document;
-			const stops = [first.watch(body, '.title'), second.watch(body, 'p:not(.title)')];
-			return { events, title, text, first, second, stops };
+			const head = document.createElement('header');
+			title.replaceWith(head);
+			head.append(title);
+			const stops = [first.watch(head, '.title'), second.watch(document.body, 'p:not(.title)')];
+			return { events, head, title, text, first, second, stops };
 		}
-		it('一处动过段落，全都停到下一帧再接着看', () => {
-			const { events, title, text, second, stops } = apart();
-			const all = new Set([document.body, title, text]);
+		it('一处动过段落，它和整个范围停到下一帧再接着看，别处的段落不停', () => {
+			const { events, head, title, text, second, stops } = apart();
+			const all = new Set([head, document.body, title, text]);
 			expect(events.sized).toEqual(all);
 			events.width(title, 84);
-			expect(events.sized.size).toBe(0);
+			expect(events.sized).toEqual(new Set([text]));
 			events.frame();
 			expect(events.sized).toEqual(all);
 			// 合在同一次通知里的，先轮到的一处动过，别处也照样处理。
