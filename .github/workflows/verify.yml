@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 发布之前也要过这一遍。
+  workflow_call:
 
 # 同一分支有了新的推送，旧的就不用跑完。
 concurrency:

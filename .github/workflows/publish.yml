@@ -1,0 +1,60 @@
+name: 发布
+
+# 推送 v<版本号> 标签就发布到 npm。npm 那边登记过这个仓库、这个文件和 npm 环境，凭 GitHub 签发的身份
+# 换取临时凭据，不用存令牌，也不用人过两步验证。改了文件名或环境名，要用 npm trust 重新登记；登记以后
+# 两天内要发成一次，否则作废。
+on:
+  push:
+    tags: ['v*']
+
+# 不取消正在跑的：发到一半不能停。
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: 核对标签
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 标签要和版本号、更新日志对得上
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::标签是 $GITHUB_REF_NAME，package.json 里是 $version"; exit 1; }
+          grep -qF "## $version（" CHANGELOG.md || { echo "::error::CHANGELOG.md 里没有 $version"; exit 1; }
+
+  verify:
+    name: 验证
+    needs: tag
+    uses: ./.github/workflows/verify.yml
+
+  publish:
+    name: 发布到 npm
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/paizi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - name: 安装 pnpm
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      - run: npm publish
