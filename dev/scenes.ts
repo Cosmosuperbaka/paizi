@@ -75,6 +75,44 @@ li{padding-left:1.1em}
 <p id="chosen">${story}</p>
 <p id="shared">${story}</p>
 </main></html>`;
+/** 标题和正文各用一个排版器。只有标题跟着换宽重新折行，正文那处看着的整页也变了高矮。 */
+const apart = `<!doctype html><html lang="zh-CN"><title>各管各的</title>${head}<style>
+body{margin:0;width:800px}
+h2{font:30px/1.4 "Song Bold",serif}
+p{max-width:400px;font:17px/2 "Song",serif;text-align:justify}
+</style>
+<h2>傍晚的风从江面上吹过来，岸边的灯一盏一盏亮起，水鸟落在系缆的木桩上</h2>
+<p>${story}</p>
+<h2>远处的货船鸣了一声笛，谁也催不动它，潮水照自己的时辰涨上来又退下去</h2>
+<p>${story}</p>
+</html>`;
+await perform(browsers, apart, async (tab, name, origin) => {
+	await tab.goto(origin);
+	await tab.evaluate(async () => {
+		const errors: string[] = [];
+		Object.assign(window, { errors });
+		window.addEventListener('error', ({ message }) => errors.push(message));
+		const url = '/engine.js';
+		const { createTypesetter } = await import(url);
+		await document.fonts.ready;
+		createTypesetter({ mode: 'balance' }).watch(document.body, 'h2');
+		createTypesetter().watch(document.body, 'p');
+	});
+	for (const width of [650, 500, 380, 700]) {
+		await tab.evaluate((width) => {
+			document.body.style.width = `${width}px`;
+		}, width);
+		await tab.mouse.move(4, width / 10);
+		await tab.waitForTimeout(150);
+	}
+	const seen = await tab.evaluate(() => ({
+		errors: (window as unknown as { errors: string[] }).errors,
+		set: document.querySelectorAll('[data-pz=set]').length,
+	}));
+	assert.deepEqual(seen, { errors: [], set: 4 }, name);
+	console.log(`${name}：两个排版器各管各的，换宽没有报错`);
+});
+
 const scaled = browsers.filter((name) => /^chrom\w+$/u.test(name)).map((name) => `${name}@1.1`);
 await perform([...browsers, ...scaled], still, async (tab, name, origin) => {
 	await tab.goto(origin);

@@ -1,3 +1,5 @@
+import { observe, unobserve } from './resize.ts';
+
 const margin = 480;
 const firstBatch = 24;
 /** 远处的段落最多等多少毫秒。页面上一直有动画时，等不到一段真正的空闲。 */
@@ -55,7 +57,6 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 	let frame = 0,
 		timer = 0,
 		next = 0,
-		pause = 0,
 		/** 远处的从什么时候开始等。 */
 		since = 0,
 		/** 正等着字体到齐。 */
@@ -156,7 +157,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		sizes.set(element, rect);
 		return false;
 	}
-	const resize = new ResizeObserver((entries) => {
+	function sized(entries: readonly ResizeObserverEntry[]) {
 		const changed: HTMLElement[] = [];
 		moving = false;
 		for (const { target, contentRect } of entries) {
@@ -173,18 +174,9 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		}
 		prompt(changed);
 		follow();
-		// 段落在回调里变了高矮，这一帧里报不完，浏览器就往窗口抛一个错误，开发工具和监控都当成出错。
-		// 先停下，下一帧再接着看：重新观察总会先报一次眼下的大小，中间变过的漏不掉。
-		if (moving) {
-			resize.disconnect();
-			pause ||= requestAnimationFrame(() => {
-				pause = 0;
-				for (const element of managed.keys()) resize.observe(element);
-				resize.observe(whole);
-			});
-		}
 		schedule();
-	});
+		return moving;
+	}
 	function expire(element: HTMLElement) {
 		moving = true;
 		engine.expire(element);
@@ -224,7 +216,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		enqueue(element);
 		engine.hold(element);
 		intersection.observe(element);
-		resize.observe(element);
+		observe(element, sized);
 	}
 	/**
 	 * 赶在画出来之前排好，不先闪一下浏览器自己排的样子：不多时一次读写，多了只先排首屏附近，
@@ -295,7 +287,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 			for (const element of managed.keys()) {
 				if (root.contains(element)) continue;
 				intersection.unobserve(element);
-				resize.unobserve(element);
+				unobserve(element, sized);
 				drop(element);
 				for (const set of [managed, inside]) set.delete(element);
 				engine.free([element]);
@@ -328,7 +320,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 	root.querySelectorAll<HTMLElement>(selector).forEach(add);
 	prompt([...managed.keys()]);
 	mutations.observe(root, { subtree: true, childList: true, characterData: true });
-	resize.observe(whole);
+	observe(whole, sized);
 	for (const type of ['load', 'error']) root.addEventListener(type, loaded, true);
 	schedule();
 	arrivals();
@@ -337,11 +329,10 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		fonts.removeEventListener('loadingdone', refresh);
 		for (const type of ['load', 'error']) root.removeEventListener(type, loaded, true);
 		mutations.disconnect();
-		resize.disconnect();
+		for (const element of [whole, ...managed.keys()]) unobserve(element, sized);
 		intersection.disconnect();
 		cancelAnimationFrame(frame);
 		cancelAnimationFrame(next);
-		cancelAnimationFrame(pause);
 		if (window.cancelIdleCallback) window.cancelIdleCallback(timer);
 		else clearTimeout(timer);
 		engine.free(managed.keys());

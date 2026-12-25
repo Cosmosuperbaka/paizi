@@ -16,9 +16,17 @@ function paragraph(html = story, width = 105) {
 	document.body.append(element);
 	return element;
 }
+/** 这一条测试里开始的跟踪。尺寸观察器全页共用，没停的会留给下一条。 */
+const running: (() => void)[] = [];
 function setup(options: TypesetterOptions = {}, pageOptions?: Parameters<typeof page>[0]) {
-	const fake = page(pageOptions);
-	return { ...fake, engine: controller(options, fake.layout) };
+	const fake = page(pageOptions),
+		engine = controller(options, fake.layout);
+	const watch: Typesetter['watch'] = (...range) => {
+		const stop = engine.watch(...range);
+		running.push(stop);
+		return stop;
+	};
+	return { ...fake, engine: { ...engine, watch } };
 }
 const lines = (element: Element) => {
 	const copy = element.cloneNode(true) as Element;
@@ -32,6 +40,7 @@ const select = (element?: Element) => {
 };
 
 afterEach(() => {
+	for (const stop of running.splice(0)) stop();
 	select();
 	document.body.replaceChildren();
 	document.head.replaceChildren();
@@ -720,6 +729,13 @@ function observers() {
 		},
 		size: (target: Element, width: number, height: number) =>
 			callbacks.resize?.([{ target, contentRect: { width, height } }]),
+		/** 几处的大小合在一次通知里报。 */
+		sizes: (...list: readonly [element: HTMLElement, width: number, height?: number][]) => {
+			for (const [element, width] of list) element.dataset.width = String(width);
+			callbacks.resize?.(
+				list.map(([target, width, height]) => ({ target, contentRect: { width, height } })),
+			);
+		},
 		/** 到了一个字体，unicodeRange 是它管哪些字。不给字体就只是又通知一遍。 */
 		load(family?: string, unicodeRange = 'U+0-10FFFF') {
 			if (family) fonts.faces.push({ family, status: 'loaded', unicodeRange });
@@ -1324,6 +1340,69 @@ describe('跟踪', () => {
 		expect(forget).toHaveBeenCalledOnce();
 		expect(element.dataset.pz).toBe('set');
 		stop();
+	});
+	describe('几处各用一个排版器', () => {
+		function apart(options: TypesetterOptions = {}) {
+			const events = observers();
+			const [title, text] = [paragraph(), paragraph()];
+			for (const element of [title, text]) place(element, 100);
+			title.className = 'title';
+			const first = setup(options).engine,
+				second = setup().engine;
+			const { body } = document;
+			const stops = [first.watch(body, '.title'), second.watch(body, 'p:not(.title)')];
+			return { events, title, text, first, second, stops };
+		}
+		it('一处动过段落，全都停到下一帧再接着看', () => {
+			const { events, title, text, second, stops } = apart();
+			const all = new Set([document.body, title, text]);
+			expect(events.sized).toEqual(all);
+			events.width(title, 84);
+			expect(events.sized.size).toBe(0);
+			events.frame();
+			expect(events.sized).toEqual(all);
+			// 合在同一次通知里的，先轮到的一处动过，别处也照样处理。
+			events.sizes([title, 63], [text, 63]);
+			events.frame();
+			expect(second.inspect(text)?.plan?.lines[0]?.available).toBe(63);
+			for (const stop of stops) stop();
+		});
+		it('一处停了，另一处照样看着，都停了才撤掉', () => {
+			const { events, title, text, second, stops } = apart();
+			stops[0]?.();
+			expect(events.sized).toEqual(new Set([document.body, text]));
+			expect(title.innerHTML).toBe(story);
+			events.width(text, 84);
+			events.frame();
+			expect(second.inspect(text)?.plan?.lines[0]?.available).toBe(84);
+			stops[1]?.();
+			expect(events.sized.size).toBe(0);
+			// 停下以后，等着恢复观察的那一帧不再把它们找回来。
+			events.frame();
+			expect(events.sized.size).toBe(0);
+		});
+		it('一处的函数出错照常报出来，不连累另一处', () => {
+			let broken = false;
+			const { events, title, text, second, stops } = apart({
+				mode: () => {
+					if (broken) throw new Error('页面自己的函数坏了');
+					return 'justify';
+				},
+			});
+			const reported = vi.fn();
+			vi.stubGlobal('reportError', reported);
+			broken = true;
+			events.sizes([title, 105, 999], [text, 84]);
+			broken = false;
+			events.frame();
+			expect(reported.mock.calls.map(([error]) => (error as Error).message)).toEqual([
+				'页面自己的函数坏了',
+			]);
+			expect(second.inspect(text)?.plan?.lines[0]?.available).toBe(84);
+			// 出错的那一段交还给浏览器，文字不受影响。
+			expect(title.innerHTML).toBe(story);
+			for (const stop of stops) stop();
+		});
 	});
 	it('尺寸通知里动过段落就先停下观察，下一帧接着看', () => {
 		const events = observers(),
