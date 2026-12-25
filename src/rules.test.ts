@@ -16,6 +16,7 @@ import {
 	type Fragment,
 	type LayoutOptions,
 	type Line,
+	type ParameterOverrides,
 	type Plan,
 	type PrepareOptions,
 	phrases,
@@ -852,6 +853,24 @@ describe('版式', () => {
 		const plan = lay([text('甲乙丙丁'), { kind: 'break' }, text('戊己庚辛')], [20, 30, 40]);
 		expect(plan.lines.map((line) => line.available)).toEqual([20, 30, 40]);
 		expect(plan.lines.map((line) => line.break)).toEqual(['wrap', 'source', 'end']);
+	});
+	it('参数写成 undefined 就用默认值', () => {
+		const value = '傍晚的风从江面上吹过来，带着潮气。Lights come on 一盏一盏。';
+		const parameters = {
+			mixedGap: undefined,
+			latin: { shortfall: undefined },
+		} as unknown as ParameterOverrides;
+		expect(lay(value, 90, { parameters })).toEqual(lay(value, 90));
+	});
+	it('默认值改不动', () => {
+		const loose = defaults as unknown as {
+			mixedGap: number;
+			han: { tracking: number };
+			latin: { shortfall: number[] };
+		};
+		expect(() => (loose.mixedGap = 1)).toThrow(TypeError);
+		expect(() => (loose.han.tracking = 1)).toThrow(TypeError);
+		expect(() => (loose.latin.shortfall[0] = 1)).toThrow(TypeError);
 	});
 	it('行宽与参数在入口检查', () => {
 		for (const widths of [[], Number.NaN, -1, [10, Number.POSITIVE_INFINITY]])

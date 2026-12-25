@@ -39,7 +39,7 @@ const stop = typesetter.watch(document.body, 'article p, article li');
 | `mode`       | `justify` 两端对齐（默认）；`ragged` 只选断点，不拉不挤；`balance` 用最少的行数并让各行一样长，适合标题。可以给一个函数逐段决定，也可以在元素上写 `data-typeset="ragged"` |
 | `hyphenate`  | 西文断词，见下。不给时只认原文里的软连字符                                                                                                                                |
 | `atoms`      | 当成整块、不拆开的行内元素的选择器，例如公式的外层                                                                                                                        |
-| `parameters` | 改动个别参数，例如中西间距 `mixedGap`、拆开一个词的代价 `insideWord`；全部条目见 `Parameters` 的类型说明                                                                  |
+| `parameters` | 改动个别参数，例如中西间距 `mixedGap`、拆开一个词的代价 `insideWord`；全部条目见 `TypesetParameters` 的类型说明                                                           |
 
 ## 西文断词
 

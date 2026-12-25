@@ -4,9 +4,9 @@ import { type Metrics, metricsOf } from './metrics.ts';
 import {
 	defaults,
 	type Fragment,
-	type Parameters,
 	type PrepareOptions,
 	type TextFragment,
+	type TypesetParameters,
 } from './model.ts';
 import * as punct from './punctuation.ts';
 import { joined, K, position, Section } from './section.ts';
@@ -310,6 +310,11 @@ function separators(a: Section) {
 		i = end;
 	}
 }
+/** 写成 undefined 的也算没有给：调用方常把可能为空的设置原样传进来。 */
+const override = <T extends object>(base: T, changes: Partial<T> = {}): T => ({
+	...base,
+	...Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
+});
 export function readParagraph(fragments: readonly Fragment[], options: PrepareOptions) {
 	const offsets = [0],
 		sections: Section[] = [];
@@ -500,11 +505,10 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 	}
 	finish(offsets.at(-1)!, false);
 	const { han, latin, ...shared } = options.parameters ?? {};
-	const params: Parameters = {
-		...defaults,
-		...shared,
-		han: { ...defaults.han, ...han },
-		latin: { ...defaults.latin, ...latin },
+	const params: TypesetParameters = {
+		...override(defaults, shared),
+		han: override(defaults.han, han),
+		latin: override(defaults.latin, latin),
 	};
 	return {
 		fragments,

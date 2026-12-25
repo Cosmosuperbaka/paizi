@@ -38,10 +38,19 @@ export interface TextFragment {
 }
 export type Fragment =
 	| TextFragment
+	/**
+	 * 不拆开的整块，例如行内的图片与公式。attachPrevious 表示紧跟着前一个字，中间不断行，例如
+	 * 脚注的角标。
+	 */
 	| { kind: 'atom'; width: number; attachPrevious?: boolean }
+	/**
+	 * 行内元素的开头或结尾，width 是那一侧的内边距、边框与外边距。barrier 表示这里看得见边界：
+	 * 两边的标点不合起来收空白，落在行首行尾也不收、不外凸。
+	 */
 	| { kind: 'edge'; side: 'start' | 'end'; width: number; barrier: boolean }
 	/** 可断点，对应 `<wbr>`。 */
 	| { kind: 'opportunity' }
+	/** 原文里的换行，对应 `<br>`。 */
 	| { kind: 'break' };
 
 /** 片段从零计数。文本内偏移用 UTF-16；非文本片段占一个虚拟码元。末端用 (片段数, 0)。 */
@@ -92,7 +101,7 @@ export interface Tone {
  * 代价的尺度：两端对齐时一行的相对放宽 x 定义为「多出来的宽度 ÷ 行内各缝自然留白之和」，
  * 放宽的代价是 x³。x = 1 表示每道缝都宽了一倍，代价恰为 1，其余罚分都照这把尺子定。
  */
-export interface Parameters {
+export interface TypesetParameters {
 	/** 相邻两个汉字之间看得见的自然留白（em），来自字面两侧的空白。各缝按自己的留白分摊余量。 */
 	hanGap: number;
 	/** 中西之间的间距与下限（按中文一侧的 em）。 */
@@ -158,11 +167,19 @@ export interface Parameters {
 	han: Tone;
 	latin: Tone;
 }
-export type ParameterOverrides = Partial<Omit<Parameters, 'han' | 'latin'>> & {
+export type ParameterOverrides = Partial<Omit<TypesetParameters, 'han' | 'latin'>> & {
 	han?: Partial<Tone>;
 	latin?: Partial<Tone>;
 };
-export const defaults: Readonly<Parameters> = {
+/** 里面的数组与两套代价也一起锁上：默认值被谁改掉，所有没有另给参数的段落都会跟着变。 */
+function lock<T extends object>(value: T): T {
+	for (const inner of Object.values(value)) if (typeof inner === 'object') lock(inner);
+	return Object.freeze(value);
+}
+/** 全部参数的默认值，只读。要改哪一项，从 `parameters` 传进去。 */
+export const defaults: {
+	readonly [K in keyof TypesetParameters]: Readonly<TypesetParameters[K]>;
+} = lock({
 	hanGap: 0.1,
 	mixedGap: 0.2,
 	mixedMin: 0.125,
@@ -218,11 +235,11 @@ export const defaults: Readonly<Parameters> = {
 		shortfall: [2, 30],
 		hollow: 500,
 	},
-};
+});
 
 export interface PrepareOptions {
 	parameters?: ParameterOverrides;
-	/** 默认使用 Intl.Segmenter。缺少原生支持且未注入字素切分器时抛错。 */
+	/** 把文字切成一个个看得见的字，默认使用 Intl.Segmenter；浏览器没有它时用近似的切法。 */
 	segmenter?: Pick<Intl.Segmenter, 'segment'>;
 	/** 汉语分词器，默认使用 Intl.Segmenter；传 null 关闭词界偏好。 */
 	words?: Pick<Intl.Segmenter, 'segment'> | null;
@@ -277,6 +294,7 @@ export interface Line extends Span {
 	/** 本行自身的代价，和与上一行相邻的代价。 */
 	cost: number;
 	pairCost: number;
+	/** 这一行碰上了哪些规则，写给人看的，用词随时会变，不要拿来判断。 */
 	rules: string[];
 	runs: Run[];
 }

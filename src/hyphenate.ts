@@ -7,10 +7,11 @@ export interface HyphenationData {
 	exceptions?: string;
 }
 export interface HyphenatorOptions {
-	/** 词首、词尾至少留几个字母。 */
+	/** 词首至少留几个字母，默认 2。 */
 	left?: number;
+	/** 词尾至少留几个字母，默认 3。 */
 	right?: number;
-	/** 短于这个长度的词不断。 */
+	/** 短于这个长度的词不断，默认 6。 */
 	min?: number;
 }
 
