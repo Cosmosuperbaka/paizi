@@ -104,7 +104,7 @@ const widths =
 /** 没接管的最多占多少。两边都有浮动的窄栏里只剩三四个字宽，长单词放不下，只能交还给浏览器。 */
 const unmanaged = 0.001;
 /**
- * 走样的最多占多少。文字拆成几截后，Firefox 有时把行内代码的边框留在上一行，WebKit 逐截取整，
+ * 有选区时只能撤样式，这条备用路径允许的偏差。文字拆成几截后，Firefox 有时把行内代码的边框留在上一行，WebKit 逐截取整，
  * Linux 上正好排满的行会差一丝放不下、多折一行。
  */
 const strayed: Record<string, number> = {
@@ -129,6 +129,8 @@ interface Row {
 	covered: string[];
 	/** 换宽后还没重排时，和没动过的高矮不同的段落。 */
 	shifted: [id: string, difference: number][];
+	/** 只撤样式而不动节点的备用路径，单独计数。 */
+	styleOnly: Row['shifted'];
 	/** 收紧了几处标点。 */
 	squeezed: number;
 	/** 写过不止一遍才对齐的英文段落。 */
@@ -172,12 +174,9 @@ await perform(browsers, page, async (tab, name, origin) => {
 				main.style.width = `${width}px`;
 				return heights();
 			});
-			/** 换宽后先交还给浏览器折行，应当和没动过一样高。 */
+			/** 换宽后先交还给浏览器折行，各段应当和没动过一样高。 */
 			const shifted = (index: number) => {
-				const managed = blocks.filter(({ dataset }) => dataset.pz === 'set');
-				for (const { dataset } of managed) dataset.pz = 'stale';
 				const stale = heights();
-				for (const { dataset } of managed) dataset.pz = 'set';
 				return blocks.flatMap(({ id }, i): Row['shifted'] => {
 					const difference = (stale[i] ?? 0) - (untouched[index]?.[i] ?? 0);
 					return Math.abs(difference) > 0.5 ? [[id, difference]] : [];
@@ -187,6 +186,14 @@ await perform(browsers, page, async (tab, name, origin) => {
 			let ms = 0;
 			for (const [index, width] of widths.entries()) {
 				main.style.width = `${width}px`;
+				const managed = blocks.filter(({ dataset }) => dataset.pz === 'set');
+				for (const { dataset } of managed) dataset.pz = 'stale';
+				const styleOnly = shifted(index);
+				for (const { dataset } of managed) dataset.pz = 'set';
+				const release = performance.now();
+				typesetter.suspend(blocks);
+				ms += performance.now() - release;
+				if (main.innerHTML !== original) throw new Error(`交回浏览器时原文不一致，宽 ${width}`);
 				const moved = shifted(index);
 				const start = performance.now();
 				typesetter.typeset(blocks);
@@ -199,6 +206,7 @@ await perform(browsers, page, async (tab, name, origin) => {
 					overflow: [],
 					covered: [],
 					shifted: moved,
+					styleOnly,
 					retried: [],
 					squeezed: [...main.querySelectorAll<HTMLElement>('.pz-run')].filter(
 						(run) =>
@@ -230,12 +238,13 @@ await perform(browsers, page, async (tab, name, origin) => {
 		overflow = count((row) => row.overflow),
 		covered = count((row) => row.covered),
 		shifted = count((row) => row.shifted),
+		styleOnly = count((row) => row.styleOnly),
 		retried = count((row) => row.retried),
 		sum = (key: 'rounds' | 'squeezed') => result.rows.reduce((total, row) => total + row[key], 0);
 	console.log(
 		`${name}：共 ${total} 段次，未接管 ${skipped}（${((skipped / total) * 100).toFixed(3)}%），` +
 			`右缘不齐 ${crooked}，放不下 ${overflow}，压在浮动上 ${covered}，` +
-			`过期时走样 ${shifted}，收紧标点 ${sum('squeezed')} 处，` +
+			`交回时走样 ${shifted}，仅撤样式时走样 ${styleOnly}，收紧标点 ${sum('squeezed')} 处，` +
 			`重写 ${sum('rounds')} 次，其中英文 ${retried} 段次，` +
 			`还原${result.restored ? '一致' : '不一致'}，用时 ${result.ms.toFixed(0)} ms`,
 	);
@@ -271,7 +280,8 @@ await perform(browsers, page, async (tab, name, origin) => {
 		sum('squeezed') < total ||
 		skipped / total > unmanaged ||
 		retried / (english.length * widths.length) > guessed ||
-		shifted / total > (strayed[name.split('@')[0] ?? ''] ?? 0)
+		shifted > 0 ||
+		styleOnly / total > (strayed[name.split('@')[0] ?? ''] ?? 0)
 	)
 		failures.push(name);
 });

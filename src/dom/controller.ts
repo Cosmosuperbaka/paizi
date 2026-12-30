@@ -1,4 +1,4 @@
-import { cacheKey, type MeasureCache } from '../metrics.ts';
+import { cacheKey, type MeasureCache, MeasurementError } from '../metrics.ts';
 import type { Mode, ParameterOverrides, Plan, PrepareOptions } from '../model.ts';
 import {
 	measuredUnits,
@@ -40,6 +40,10 @@ export interface TypesetterOptions {
 	parameters?: ParameterOverrides;
 	/** 西文断词，返回词内可断处的下标。省略时只认软连字符。 */
 	hyphenate?: PrepareOptions['hyphenate'];
+	/** 自选分词器。传 null 关闭分词和虚词偏好，行为与纯算法入口一致。 */
+	words?: PrepareOptions['words'];
+	/** 尽量排在一起的术语或专名，过长时仍可折行。 */
+	terms?: PrepareOptions['terms'];
 	/** 当成整块、不拆开的行内元素，例如公式的外层。图片、注音、表单控件与行内块不必列出。 */
 	atoms?: string;
 }
@@ -56,6 +60,8 @@ export interface Inspection {
 export interface Typesetter {
 	/** 立刻排好这些段落。已经排过的先还原再重读，内容改过也用它。 */
 	typeset(elements: Iterable<HTMLElement>): void;
+	/** 临时交回浏览器，保留准备结果。下次 typeset 或跟踪到变化时再排。选区离开后才拆节点。 */
+	suspend(elements: Iterable<HTMLElement>): void;
 	/** 还原成引擎动手之前的样子。正在跟踪的段落从此不动它，再调一次 typeset 才接着跟踪。 */
 	reset(elements: Iterable<HTMLElement>): void;
 	/**
@@ -88,6 +94,8 @@ interface State {
 	epoch?: number;
 	plan?: Plan;
 	corrections?: number[];
+	/** 本轮已有哪几行实测放不下，重断时不能再走回先前的断法。 */
+	reserved?: number[];
 	written?: ReturnType<typeof write>;
 	error?: number;
 	rounds: number;
@@ -144,6 +152,7 @@ function coverage({ family, unicodeRange }: FontFace) {
 }
 
 export function controller(options: TypesetterOptions, layout: Layout): Typesetter {
+	const terms = options.terms?.length ? Object.freeze([...options.terms]) : undefined;
 	let measureCache: MeasureCache = new Map();
 	/** 已经按真实版面复核过的字宽。 */
 	let verified = new Set<string>();
@@ -168,6 +177,10 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		if (waiting.delete(element) && !waiting.size)
 			document.removeEventListener('selectionchange', release);
 	}
+	function waitForSelection(element: HTMLElement, retry?: (element: HTMLElement) => void) {
+		if (!waiting.size) document.addEventListener('selectionchange', release);
+		waiting.set(element, retry);
+	}
 	const touched = (element: HTMLElement) => !!states.get(element)?.written?.touched();
 	function restore(element: Owned) {
 		const state = states.get(element);
@@ -175,6 +188,23 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		state.written.undo();
 		delete state.written;
 		delete element[owner];
+	}
+	/** 只撤样式仍会留下分开的文字，影响字偶、取整和行内盒边界。没有选区时直接恢复原节点。 */
+	function suspend(element: HTMLElement) {
+		const state = states.get(element);
+		if (!state) return;
+		state.stale = true;
+		if (!state.written) return;
+		if (occupied(element, touched(element))) {
+			element.dataset.pz = 'stale';
+			waitForSelection(element, suspend);
+			return;
+		}
+		restore(element);
+		state.text = element.textContent;
+		delete state.plan;
+		delete state.frame;
+		delete state.corrections;
 	}
 	function reset(elements: Iterable<HTMLElement>) {
 		for (const element of elements) {
@@ -184,19 +214,29 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		}
 	}
 	function prepare(state: State) {
-		state.epoch = epoch;
-		state.prepared = prepareParagraph(state.source?.fragments ?? [], {
-			measureCache,
-			...(options.parameters && { parameters: options.parameters }),
-			...(options.hyphenate && { hyphenate: options.hyphenate }),
-		});
+		try {
+			state.prepared = prepareParagraph(state.source?.fragments ?? [], {
+				measureCache,
+				...(options.words !== undefined && { words: options.words }),
+				...(terms && { terms }),
+				...(options.parameters && { parameters: options.parameters }),
+				...(options.hyphenate && { hyphenate: options.hyphenate }),
+			});
+			state.epoch = epoch;
+			return true;
+		} catch (error) {
+			if (!(error instanceof MeasurementError)) throw error;
+			delete state.prepared;
+			state.reason = 'mismatch';
+			return false;
+		}
 	}
 	function plan(state: State, keep?: Plan) {
 		const { prepared, frame, mode } = state;
 		if (!prepared || !frame || !mode) return;
 		state.plan = planParagraph(
 			prepared,
-			{ widths: frame.widths, mode },
+			{ ...frame, mode },
 			keep && state.corrections ? { keep, corrections: state.corrections } : {},
 		);
 	}
@@ -211,29 +251,43 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 			({ overflow }, line) => !!overflow && !before?.lines[line]?.overflow,
 		);
 		if (!tight.includes(true)) return;
-		const widths = now.lines.map(({ available }, line) =>
-			tight[line] ? Math.max(0, available - (corrections?.[line] ?? 0)) : available,
-		);
-		const keep = planParagraph(prepared, { widths: [...widths, frame.widths.at(-1) ?? 0], mode });
-		state.plan = planParagraph(prepared, { widths: frame.widths, mode }, { keep });
+		// 一处换行会把误差挪到另一行。只顾新的一处，两套断法就会来回交替。
+		state.reserved ??= [];
+		const reserved = state.reserved;
+		const widths = now.lines.map(({ available }, line) => {
+			if (tight[line]) reserved[line] = Math.max(reserved[line] ?? 0, corrections?.[line] ?? 0);
+			return Math.max(0, available - (reserved[line] ?? 0));
+		});
+		const keep = planParagraph(prepared, {
+			starts: frame.starts,
+			widths: [...widths, frame.widths.at(-1) ?? 0],
+			mode,
+		});
+		state.plan = planParagraph(prepared, { ...frame, mode }, { keep });
 		delete state.corrections;
 	}
 	function put({ element, state }: Item) {
-		if (!state.plan || !state.source) return;
+		if (!state.plan || !state.source) return false;
+		const wide = state.plan.lines.find((line) => line.overflow);
+		// 断不开的词、图片或公式比整栏还宽时，也不能用 nowrap 把超宽写死在页面上。
+		if (wide) {
+			state.reason = wide.available < state.width - 1 && state.beside ? 'float' : 'narrow';
+			return false;
+		}
 		state.written = write(element, state.plan, state.source);
 		(element as Owned)[owner] = self;
+		return true;
 	}
 
 	/** 内容盒左缘与显示比例。祖先正在做缩放动画时，量到的距离要按比例折回。 */
 	function origin(element: HTMLElement) {
 		const box = layout.box(element);
-		const scale = element.offsetWidth ? box.width / element.offsetWidth : 1;
-		const ratio = Math.abs(scale - 1) < 0.01 || !scale ? 1 : scale;
+		const ratio = layout.scale(element, box.width);
 		return { left: box.left + startEdge(layout.style(element)) * ratio, ratio };
 	}
 	const tolerance = (element: HTMLElement) =>
 		Number.parseFloat(layout.style(element).fontSize) * broken;
-	/** 各行实际右缘减去规划右缘，只量引擎折的行。 */
+	/** 各行实际右缘减去规划右缘。原文换行和末行可以短，只在越界时校正。 */
 	function errors(element: HTMLElement, state: State) {
 		const { written, plan, frame, align } = state;
 		if (!written || !plan || !frame) return [];
@@ -250,7 +304,23 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 			const error = end - row.used - (row.hyphen ? row.hyphen.outdent : row.outdent);
 			// 居中、靠右时浏览器自己会摆正每一行，差一点不必管。
 			const slight = align !== 'start' && Math.abs(error) <= tolerance(element);
-			if (Number.isFinite(error) && !slight) result[line] = error;
+			if (!slight) result[line] = Number.isFinite(error) ? error : Infinity;
+		}
+		for (const [line, row] of plan.lines.entries()) {
+			if (row.break === 'wrap' || !row.used) continue;
+			const node =
+				row.break === 'source' ? state.source?.nodes[row.end.fragment - 1] : written.last();
+			if (!node) continue;
+			const point =
+				row.break === 'source' && node instanceof Element
+					? layout.lineEnd(node)
+					: layout.lastEnd(node);
+			if (point === undefined) continue;
+			const at = Math.min(line, frame.starts.length - 1);
+			const suffix = row.break === 'end' ? (state.source?.suffix ?? 0) : 0;
+			const end = (point - left) / ratio - (frame.starts[at] ?? 0) - row.outdent + suffix;
+			if (!Number.isFinite(end)) result[line] = Infinity;
+			else if (end > row.available + visible) result[line] = end - row.used;
 		}
 		return result;
 	}
@@ -266,7 +336,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		const spans: (TextSpan & { key: string; text: string; extra: number; scale: number })[] = [];
 		const uses = items.map(({ element, state }) => {
 			const ids: string[] = [];
-			const scale = element.offsetWidth ? layout.box(element).width / element.offsetWidth : 1;
+			const scale = layout.scale(element, layout.box(element).width);
 			// 段首单独改过样子的字，量到的宽度不能记到别处同一个字的头上；首字母大写的词拆开以后，
 			// 有的浏览器认错词头，量到的也不准。
 			let initial = !!state.source?.initial;
@@ -288,13 +358,23 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 			return { state, ids };
 		});
 		const undo = items.map(({ element }) => dress(element, 'pz-set'));
-		const widths = layout.textWidths(spans);
-		for (const undress of undo) undress();
+		let widths: number[];
+		try {
+			widths = layout.textWidths(spans);
+		} finally {
+			for (const undress of undo) undress();
+		}
 		const changed = new Set<string>();
 		spans.forEach(({ key, text, extra, scale }, i) => {
 			const width = (widths[i] ?? 0) / scale - extra,
 				known = measureCache.get(key)?.get(text);
-			if (known === undefined || !(width > 0) || Math.abs(width - known) < 0.02) return;
+			if (
+				known === undefined ||
+				!Number.isFinite(width) ||
+				!(width > 0) ||
+				Math.abs(width - known) < 0.02
+			)
+				return;
 			measureCache.get(key)?.set(text, width);
 			changed.add(`${key}/${text}`);
 		});
@@ -313,7 +393,17 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 
 	/** 写好以后量右缘，有出入就校正字宽、逐行补偿或者换个地方断，最多重写五次。 */
 	function settle(items: readonly Item[]) {
-		let wrong = items;
+		// 单行段落没有换行标记，不能靠行尾误差发现漏引样式。先一起读完，再一起还原。
+		const bare: Item[] = [];
+		let wrong = items.filter((item) => {
+			if (layout.style(item.element).whiteSpace === 'nowrap') return true;
+			bare.push(item);
+			return false;
+		});
+		for (const { element, state } of bare) {
+			restore(element);
+			state.reason = 'stylesheet';
+		}
 		for (let round = 0; round < 5 && wrong.length; round++) {
 			const failing = wrong.flatMap((item) => {
 				const values = errors(item.element, item.state);
@@ -328,8 +418,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 			const learned = !round && failing.length ? learn(failing) : undefined;
 			for (const { element, state, values } of failing) {
 				if (learned?.has(state)) {
-					prepare(state);
-					plan(state);
+					if (prepare(state)) plan(state);
 				} else if (hopeless(element, state)) state.reason = misfit(element);
 				else {
 					const before = state.plan;
@@ -338,12 +427,21 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 					rebreak(state, before);
 				}
 			}
-			wrong = failing.filter(({ state }) => !state.reason);
-			wrong.forEach(put);
+			wrong = failing.filter((item) => !item.state.reason && put(item));
 		}
-		for (const { element, state } of wrong) state.error = worst(errors(element, state));
 		for (const { element, state } of wrong) {
-			if (!hopeless(element, state)) continue;
+			const remaining = errors(element, state);
+			state.error = worst(remaining);
+			if (
+				remaining.some((error, i) => {
+					const line = state.plan?.lines[i];
+					return line && error + line.used > line.available + 0.3;
+				})
+			)
+				state.reason = 'mismatch';
+		}
+		for (const { element, state } of wrong) {
+			if (!state.reason && !hopeless(element, state)) continue;
 			restore(element);
 			state.reason = misfit(element);
 		}
@@ -354,6 +452,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		const { element, state, indent } = item;
 		restore(element);
 		delete state.corrections;
+		delete state.reserved;
 		const size = frame(indent, state.width, sides);
 		if (!size) {
 			state.reason = sides ? 'float' : 'narrow';
@@ -361,15 +460,9 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		}
 		state.frame = size;
 		state.beside = !!sides && blocked(item, sides);
-		if (!state.prepared) prepare(state);
+		if (!state.prepared && !prepare(state)) return false;
 		plan(state);
-		// 浮动旁边连一个词都放不下时，浏览器会把这一行挪到浮动下面，让它自己来。
-		if (state.plan?.lines.some((line) => line.overflow && line.available < state.width - 1)) {
-			state.reason = 'float';
-			return false;
-		}
-		put(item);
-		return true;
+		return put(item);
 	}
 	/** 在段首垫几行空行，量出各行两头离内容盒左缘多远，以及一行空行有多高。 */
 	function survey(items: readonly (Item & { heights: readonly number[] })[]) {
@@ -483,8 +576,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		const ready: HTMLElement[] = [];
 		for (const element of new Set(elements)) {
 			if (occupied(element, touched(element))) {
-				if (!waiting.size) document.addEventListener('selectionchange', release);
-				waiting.set(element, retry);
+				waitForSelection(element, retry);
 				continue;
 			}
 			cancel(element);
@@ -497,15 +589,12 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 				states.set(element, { width: 0, rounds: 0, reason: 'taken', text });
 				continue;
 			}
-			if (!states.get(element)?.written) scrub(element);
+			if (state?.written) restore(element);
+			else scrub(element);
 			ready.push(element);
 		}
-		// 过期的段落由浏览器折行，和没动过一样，趁这时候量；量完再一起撤掉、读、写。一批段落
-		// 只在写完以后再触发一次重排。
+		// 先整批撤回成原文，再一起量、读、写。量宽时也不能留下会改变原生折行的盒子。
 		const known = new Map<Element, number>();
-		for (const element of ready)
-			if (states.get(element)?.written && element.dataset.pz !== 'stale')
-				element.dataset.pz = 'stale';
 		const drafts = ready.map((element) => {
 			const previous = states.get(element),
 				style = layout.style(element),
@@ -520,7 +609,6 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 				prefixed = aside && generates(layout.style(element, '::before'));
 			return { ...draft, prefixed, previous, aside, alone: isolated(style) };
 		});
-		for (const { element } of drafts) restore(element);
 		const reader: Layout = {
 			...layout,
 			atomWidth: (element) => known.get(element) ?? layout.atomWidth(element),
@@ -532,8 +620,8 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		for (const { element, previous, style, width, indent, prefixed, ...draft } of drafts) {
 			const state: State = { width, rounds: 0 };
 			states.set(element, state);
-			if (!element.isConnected || !(width > 0)) {
-				state.reason = 'narrow';
+			if (!element.isConnected || !(width > 0) || !layout.measurable) {
+				state.reason = !layout.measurable ? 'mismatch' : 'narrow';
 				continue;
 			}
 			const source = readSource(element, style, reader, options.atoms);
@@ -612,9 +700,15 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 
 	return {
 		typeset: (elements) => batch(elements),
+		suspend(elements) {
+			for (const element of elements) {
+				cancel(element);
+				suspend(element);
+			}
+		},
 		reset,
 		watch: (root, selector) =>
-			watch(root, selector, {
+			watch(root, selector, layout, {
 				batch,
 				hold: (element) => tracked.set(element, (tracked.get(element) ?? 0) + 1),
 				free(elements) {
@@ -630,12 +724,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 					return state.written ? touched(element) : state.text !== element.textContent;
 				},
 				size: (element) => states.get(element),
-				expire(element) {
-					const state = states.get(element);
-					if (!state) return;
-					state.stale = true;
-					if (state.written) element.dataset.pz = 'stale';
-				},
+				expire: suspend,
 				resized(element) {
 					const state = states.get(element);
 					if (!state?.written || state.stale) return false;
@@ -694,7 +783,7 @@ export function controller(options: TypesetterOptions, layout: Layout): Typesett
 		inspect(element) {
 			if (waiting.has(element)) return { status: 'waiting' };
 			const state = states.get(element);
-			if (!state) return;
+			if (!state || state.stale) return;
 			if (state.reason) return { status: 'skipped', reason: state.reason };
 			return {
 				status: 'set',

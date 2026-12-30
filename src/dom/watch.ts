@@ -1,3 +1,4 @@
+import type { Layout } from './layout.ts';
 import { track } from './resize.ts';
 
 const margin = 480;
@@ -29,7 +30,6 @@ const own = '.pz-run,.pz-break,.pz-pin,.pz-rows';
  * 不算变。
  */
 const differs = (a: number, b: number) => Math.abs(a - b) > 1 / 16;
-const floats = (element: Element) => getComputedStyle(element).cssFloat !== 'none';
 
 /** 等着排的段落。budget 是一次最多占用几毫秒，limit 是照这个时间一次能排多少字。 */
 interface Lane {
@@ -38,10 +38,18 @@ interface Lane {
 	limit: number;
 }
 
-export function watch(root: Document | ShadowRoot | HTMLElement, selector: string, engine: Engine) {
+export function watch(
+	root: Document | ShadowRoot | HTMLElement,
+	selector: string,
+	layout: Layout,
+	engine: Engine,
+) {
 	if ((root.ownerDocument ?? root) !== document)
 		throw new TypeError('paizi：watch 只能跟踪当前窗口的文档，别的窗口要在它自己的脚本里调用。');
+	// 先验证选择器。选择器有误时还没有注册观察器，不会留下无人能停止的跟踪。
+	const initial = root.querySelectorAll<HTMLElement>(selector);
 	const { batch } = engine;
+	const floats = (element: Element) => layout.style(element).cssFloat !== 'none';
 	const managed = new Map<HTMLElement, { near?: boolean }>();
 	/** 视口附近的赶着排，每帧做一点；远处的等空闲。 */
 	const urgent: Lane = { queue: new Set(), budget: 8, limit: 600 },
@@ -54,7 +62,8 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 	const { fonts } = root.ownerDocument ?? document;
 	/** 已经知道到了的字体。要一直拿着：WebKit 会回收没人拿着的字体对象，再取时换成新的，就认不出来了。 */
 	const arrived = new Set<FontFace>();
-	let frame = 0,
+	let stopped = false,
+		frame = 0,
 		timer = 0,
 		next = 0,
 		/** 远处的从什么时候开始等。 */
@@ -86,12 +95,13 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		schedule();
 	}
 	function schedule() {
+		if (stopped) return;
 		// Safari 的字体到了也不发通知，只能等它说都到齐了。
 		if (!loading && fonts.status === 'loading') {
 			loading = true;
 			fonts.ready.then(() => {
 				loading = false;
-				refresh();
+				if (!stopped) refresh();
 			});
 		}
 		if (urgent.queue.size) {
@@ -124,6 +134,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		(managed.get(element)?.near ? urgent : idle).queue.add(element);
 	}
 	function retry(element: HTMLElement) {
+		if (stopped || !managed.has(element)) return;
 		enqueue(element);
 		schedule();
 	}
@@ -228,9 +239,8 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		let remaining = 4096;
 		for (const element of elements) {
 			const item = managed.get(element);
-			const box = element.getBoundingClientRect();
-			if (!item || !box.width || !box.height) continue;
-			const near = box.bottom >= -margin && box.top <= window.innerHeight + margin;
+			const near = layout.near(element, margin);
+			if (!item || near === undefined) continue;
 			if (!short && !near) continue;
 			const length = element.textContent.length;
 			if (length > remaining) continue;
@@ -268,13 +278,16 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		const floated: Element[] = [],
 			inside = new Set<HTMLElement>();
 		let removed = false,
+			relocated = false,
 			last: Node | undefined;
 		for (const record of records) {
 			const element = record.target === last ? undefined : holder(record.target);
 			last = record.target;
 			if (element) inside.add(element);
 			for (const node of record.removedNodes) {
-				if (node instanceof HTMLElement && !node.matches(own)) removed = true;
+				if (!(node instanceof HTMLElement) || node.matches(own)) continue;
+				removed = true;
+				relocated ||= root.contains(node);
 			}
 			for (const node of record.addedNodes) {
 				if (!(node instanceof HTMLElement) || node.matches(own) || !root.contains(node)) continue;
@@ -284,8 +297,12 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 			}
 		}
 		if (removed) {
+			// 同一批改动里移走又插回的正文，可能已经进了侧栏或编辑器。只有这时才重查范围，
+			// 仍从原来的根查，保证 :scope 等选择器的含义不变。
+			const matches = relocated ? new Set(root.querySelectorAll<HTMLElement>(selector)) : null;
+			matches?.forEach(add);
 			for (const element of managed.keys()) {
-				if (root.contains(element)) continue;
+				if (matches ? matches.has(element) : root.contains(element)) continue;
 				intersection.unobserve(element);
 				sizes.remove(element);
 				drop(element);
@@ -318,7 +335,7 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		schedule();
 	}
 	const sizes = track(whole, sized);
-	root.querySelectorAll<HTMLElement>(selector).forEach(add);
+	initial.forEach(add);
 	prompt([...managed.keys()]);
 	mutations.observe(root, { subtree: true, childList: true, characterData: true });
 	for (const type of ['load', 'error']) root.addEventListener(type, loaded, true);
@@ -326,6 +343,8 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 	arrivals();
 	fonts.addEventListener('loadingdone', refresh);
 	return () => {
+		if (stopped) return;
+		stopped = true;
 		fonts.removeEventListener('loadingdone', refresh);
 		for (const type of ['load', 'error']) root.removeEventListener(type, loaded, true);
 		mutations.disconnect();
@@ -337,5 +356,9 @@ export function watch(root: Document | ShadowRoot | HTMLElement, selector: strin
 		else clearTimeout(timer);
 		engine.free(managed.keys());
 		managed.clear();
+		urgent.queue.clear();
+		idle.queue.clear();
+		fresh.clear();
+		arrived.clear();
 	};
 }

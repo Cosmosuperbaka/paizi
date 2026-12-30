@@ -83,6 +83,7 @@ export function write(
 	const breaks: { line: number; marker: HTMLElement }[] = [];
 	const spans: HTMLElement[] = [];
 	const cuts = new Map<number, Cut>();
+	const previous = element.getAttribute('data-pz');
 	element.dataset.pz = 'set';
 	/** 这个片段还没有拆走的前半段。 */
 	const head = (index: number) => cuts.get(index)?.pieces[0] ?? (nodes[index] as Text);
@@ -157,8 +158,26 @@ export function write(
 		note(guard.takeRecords());
 		return changed;
 	}
+	/** 末行没有换行标记，取最后画出来的那截。倒序拆字时第一刀留下的正是末尾。 */
+	function last() {
+		for (let i = fragments.length - 1; i >= 0; i--) {
+			const part = fragments[i],
+				node = nodes[i];
+			if (part?.kind === 'break') return;
+			if (part?.kind === 'text' && part.text.trim()) {
+				const pieces = cuts.get(i)?.pieces;
+				return pieces?.[1] ?? pieces?.[0] ?? node;
+			}
+			if (
+				part?.kind === 'atom' ||
+				(part?.kind === 'edge' && part.side === 'end' && part.width && node !== element)
+			)
+				return node;
+		}
+	}
 	return {
 		breaks,
+		last,
 		touched,
 		/** 去掉写进去的东西。没有别人动过时逐字节还原，动过就留下现在的内容。 */
 		undo() {
@@ -175,7 +194,8 @@ export function write(
 				entry.node.data = entry.text;
 			}
 			for (const restore of undress) restore();
-			delete element.dataset.pz;
+			if (previous === null) delete element.dataset.pz;
+			else element.setAttribute('data-pz', previous);
 		},
 	};
 }
@@ -186,11 +206,12 @@ export type Owned = HTMLElement & { [owner]?: object };
 
 /** 克隆或存成 HTML 的段落还带着排版的痕迹，却没有人记得原样，只能清成普通的段落。 */
 export function scrub(element: HTMLElement) {
+	// 页面自己也可能用了同名类或属性。只清理明确带着整段排版标记的副本。
+	if (!element.matches('.pz-set:is([data-pz="set"],[data-pz="stale"])')) return;
 	const left = [...element.querySelectorAll(`.pz-run,.pz-break,${probes}`)].filter((node) => {
 		const host = node.closest<Owned>('[data-pz]');
-		return !host?.[owner];
+		return host === element && !host[owner];
 	});
-	if (!left.length && !element.matches('[data-pz]')) return;
 	const parents = new Set<Node>([element]);
 	for (const node of left) {
 		if (node.parentNode) parents.add(node.parentNode);

@@ -1,5 +1,5 @@
 import type { FontSource, TextFragment } from '../model.ts';
-import { CLOSING, OPENING, PAUSE, STOP } from '../punctuation.ts';
+import { CLOSING, MIDDLE_DOT, OPENING, PAUSE, STOP } from '../punctuation.ts';
 import { dress, hold, split } from './split.ts';
 
 /** 量宽所需的全部字体条件。画布不继承页面样式，逐项从计算样式抄过去。 */
@@ -46,6 +46,12 @@ export type Traits = Required<Pick<TextFragment, 'ligatures' | 'rigid'>>;
 export interface Layout {
 	style(element: Element, pseudo?: '::before' | '::after' | '::first-letter'): CSSStyleDeclaration;
 	box(element: Element): Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+	/** 视口附近为真，远处为假，没占位置的不给。 */
+	near(element: Element, margin: number): boolean | undefined;
+	/** 祖先带缩放时，把视口坐标换回页面里的长度。 */
+	scale(element: HTMLElement, width: number): number;
+	/** 画布不可用时，整段留给浏览器。 */
+	readonly measurable: boolean;
 	/** 行内元素可能已经折行，按各段外框相加。 */
 	atomWidth(element: Element): number;
 	font(key: FontKey): FontSource;
@@ -66,6 +72,8 @@ export interface Layout {
 	tops(items: readonly Written[]): number[][];
 	/** 换行标记所在行的行尾位置。 */
 	lineEnd(marker: Element): number;
+	/** 段尾最后一截文字或行内盒的右缘。空行没有可量的右缘。 */
+	lastEnd(node: ChildNode): number | undefined;
 	/** 页面字体变了，丢掉按旧字体量出来的结论。 */
 	forget(): void;
 }
@@ -86,7 +94,7 @@ const ligatures =
 		' ',
 	);
 /** 字面通常只在半边、可以收掉另半边空白的标点。 */
-const sided = OPENING + CLOSING + PAUSE + STOP;
+const sided = OPENING + CLOSING + PAUSE + STOP + MIDDLE_DOT;
 
 /** 前面还是同一个词。撇号、间隔点、下划线与软连字符都在词的里面。 */
 const inside = /(?:[\p{L}\p{M}\p{N}_]|[\p{L}\p{M}\p{N}]['’·\u00ad])$/u;
@@ -100,6 +108,16 @@ function transformed(text: string, transform: string, lang: string) {
 				: letter.toLocaleUpperCase(lang || undefined),
 		);
 	return text;
+}
+
+/** 网页里有时把地区写成下划线，甚至给了一段任意文字。无效标记不能让大小写转换抛错。 */
+function locale(lang: string) {
+	if (!lang) return '';
+	try {
+		return Intl.getCanonicalLocales(lang.replaceAll('_', '-'))[0] ?? '';
+	} catch {
+		return '';
+	}
 }
 
 /** 一个标点的字面在字宽里从哪里到哪里。 */
@@ -129,7 +147,13 @@ function painted(key: FontKey, inks: readonly Ink[]): Ink[] {
 	context.scale(scale, scale);
 	for (const [i, { char }] of inks.entries())
 		context.fillText(char, (i * 2 + 0.5) * size, size * 1.4);
-	const { data } = context.getImageData(0, 0, board.width, board.height);
+	let data: ImageData['data'];
+	try {
+		data = context.getImageData(0, 0, board.width, board.height).data;
+	} catch {
+		// 浏览器禁止读回像素时，不凭猜测削去标点的空白。
+		return [...inks];
+	}
 	return inks.map((ink, i) => {
 		let start = Infinity,
 			end = -Infinity;
@@ -181,14 +205,15 @@ export function browserLayout(): Layout {
 				const box = metrics(key, char);
 				if (!box) return [];
 				const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: end } = box;
+				if (!(width > 0) || !Number.isFinite(width)) return [];
 				return [{ char, width, start: -left, end }];
 			});
 			// WebKit 给的字面从不窄于字宽，看不出空白在哪边。
 			const blind = measured.every(({ width, start, end }) => start <= 0 && end >= width);
 			result = Object.fromEntries(
-				(blind ? painted(key, measured) : measured)
+				(blind && measured.length ? painted(key, measured) : measured)
 					// 什么都没画出来的不算。
-					.filter(({ start, end }) => start < end)
+					.filter(({ start, end }) => Number.isFinite(start) && Number.isFinite(end) && start < end)
 					.map(({ char, width, start, end }) => [char, [start / width, end / width]]),
 			);
 			inks.set(id, result);
@@ -275,11 +300,14 @@ export function browserLayout(): Layout {
 		const id = Object.values(key).join(' / ');
 		let source = fonts.get(id);
 		if (source) return source;
+		const lang = key.transform === 'none' ? '' : locale(key.lang);
 		source = {
 			id,
 			measure(value) {
-				const text = transformed(value, key.transform, key.lang);
-				return strong.test(text) ? width(key, text) : padded(key, shape(key).lead, text);
+				const text = transformed(value, key.transform, lang);
+				return strong.test(text)
+					? width(key, text)
+					: Math.max(0, padded(key, shape(key).lead, text));
 			},
 		};
 		fonts.set(id, source);
@@ -288,6 +316,17 @@ export function browserLayout(): Layout {
 	return {
 		style: (element, pseudo) => getComputedStyle(element, pseudo),
 		box: (element) => element.getBoundingClientRect(),
+		measurable: !!canvas,
+		near(element, margin) {
+			const box = element.getBoundingClientRect();
+			if (box.width && box.height)
+				return box.bottom >= -margin && box.top <= window.innerHeight + margin;
+		},
+		scale(element, width) {
+			const base = element.offsetWidth;
+			const scale = base && width ? width / base : 1;
+			return Math.abs(scale - 1) < 0.01 ? 1 : scale;
+		},
 		atomWidth: (element) =>
 			[...element.getClientRects()].reduce((sum, rect) => sum + rect.width, 0),
 		font,
@@ -299,20 +338,22 @@ export function browserLayout(): Layout {
 			// WebKit 只对完整的文字节点给出带小数的外框，节点里的一段会取整到整像素。
 			// 所以先逐段拆开，一起量完再接回去。
 			const undo: (() => void)[] = [];
-			const nodes = [...spans]
-				.reverse()
-				.map(({ node, start, end }) => {
-					if (end < node.length) split(node, end, undo);
-					return start ? split(node, start, undo) : node;
-				})
-				.reverse();
-			const widths = nodes.map((node) => {
-				range.selectNodeContents(node);
-				return range.getBoundingClientRect().width;
-			});
-			release();
-			for (const restore of undo.reverse()) restore();
-			return widths;
+			try {
+				const nodes = [...spans]
+					.reverse()
+					.map(({ node, start, end }) => {
+						if (end < node.length) split(node, end, undo);
+						return start ? split(node, start, undo) : node;
+					})
+					.reverse();
+				return nodes.map((node) => {
+					range.selectNodeContents(node);
+					return range.getBoundingClientRect().width;
+				});
+			} finally {
+				release();
+				for (const restore of undo.reverse()) restore();
+			}
 		},
 		firstRow(element) {
 			const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -390,6 +431,13 @@ export function browserLayout(): Layout {
 		},
 		// 换行之后的内容属于下一行，只看第一段。
 		lineEnd: (marker) => marker.getClientRects()[0]?.right ?? NaN,
+		lastEnd(node) {
+			if (node instanceof Text) range.selectNodeContents(node);
+			const rects = node instanceof Element ? node.getClientRects() : range.getClientRects();
+			const end = rects[rects.length - 1]?.right;
+			release();
+			return end;
+		},
 		forget() {
 			shapes.clear();
 			inks.clear();

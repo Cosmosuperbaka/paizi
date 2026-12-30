@@ -13,6 +13,8 @@ export interface Source {
 	boxes: HTMLElement[];
 	/** 段首的字由 ::first-letter 单独改过样子。 */
 	initial: boolean;
+	/** 段尾 ::after 占的宽度。量最后一个原节点的外框时不包含这一截。 */
+	suffix?: number;
 }
 /** 引擎排不了的结构。这些段落保持浏览器原来的排法。 */
 export type SkipReason =
@@ -28,7 +30,7 @@ export type SkipReason =
 	| 'block-child'
 	/** 浮动夹在段落中间，或者旁边窄得放不下一个词，或者 ::first-letter 写了浮动。 */
 	| 'float'
-	/** 没有宽度，或者窄得放不下首行缩进。 */
+	/** 没有宽度，或者放不下首行缩进或不能断开的内容。 */
 	| 'narrow'
 	/** 写回后怎么都对不齐，多半是旁边有引擎不知道的东西，已经还原。 */
 	| 'mismatch'
@@ -210,7 +212,7 @@ export function readSource(
 		const [now = 0, plain = 0] = [initial, style].map(
 			(from) =>
 				layout.font(fontKey(from, lang)).measure(letter, pixels(from.fontSize)) +
-				pixels(from.letterSpacing) * letter.length,
+				pixels(from.letterSpacing) * [...letter].length,
 		);
 		return now + sides(initial) - plain;
 	}
@@ -226,6 +228,8 @@ export function readSource(
 		computed: CSSStyleDeclaration,
 		context: { code: boolean; nowrap: number; lang: string },
 	): SkipReason | undefined {
+		if (computed.direction !== 'ltr' || computed.writingMode !== 'horizontal-tb')
+			return 'direction';
 		// 引擎自己会给段落加上 nowrap，但读取总在还原之后，所以段落本身不折行就是页面的意思。
 		if (computed.whiteSpace === 'nowrap' && parent !== element) context.nowrap ||= ++nowrap;
 		else if (computed.whiteSpace !== 'normal') return 'white-space';
@@ -244,12 +248,14 @@ export function readSource(
 		for (const node of parent.childNodes) {
 			if (node instanceof Text) {
 				if (!node.length) continue;
+				if (!(size > 0)) return 'narrow';
 				// 紧挨着的标点也归 ::first-letter 管。
 				const letter = !text.trim() && /[^\s\p{P}]/u.test(node.data);
 				if (letter) {
 					const [lead = ''] = /\p{P}*[^\s\p{P}]\p{P}*/u.exec(node.data) ?? [],
 						width = enlarged(lead, context.lang);
 					if (width === undefined) return 'float';
+					if (!Number.isFinite(width)) return 'mismatch';
 					source.initial = Math.abs(width) > 1e-3;
 					if (source.initial) add(node, { kind: 'edge', side: 'start', width, barrier: false });
 				}
@@ -322,10 +328,13 @@ export function readSource(
 			const attachPrevious =
 				node.matches('sup') && !!node.querySelector('a[data-footnote-ref],a[role="doc-noteref"]');
 			if (attachPrevious || node.matches(solid) || solitary || child.display.startsWith('ruby')) {
+				const width = layout.atomWidth(node) + start + end;
+				if (!Number.isFinite(width)) return 'mismatch';
 				text += '\ufffc';
 				add(node, {
 					kind: 'atom',
-					width: Math.max(0, layout.atomWidth(node) + start + end),
+					width: Math.max(0, width),
+					...(context.nowrap && { nowrap: context.nowrap }),
 					...(attachPrevious && { attachPrevious }),
 				});
 				continue;
@@ -345,6 +354,7 @@ export function readSource(
 				after = generatedWidth(layout.style(node, '::after'), layout, inner.lang),
 				head = start + startEdge(child) + before,
 				tail = end + endEdge(child) + after;
+			if (!Number.isFinite(head) || !Number.isFinite(tail)) return 'mismatch';
 			const barrier = inner.code || startEdge(child) + endEdge(child) + before + after > 0;
 			add(node, { kind: 'edge', side: 'start', width: head, barrier });
 			const reason = visit(node, child, inner);
@@ -352,12 +362,34 @@ export function readSource(
 			add(node, { kind: 'edge', side: 'end', width: tail, barrier });
 		}
 	}
+	const lang = language(element);
 	const reason = visit(element, style, {
 		code: element.matches('code,kbd,samp'),
 		nowrap: 0,
-		lang: language(element),
+		lang,
 	});
-	return reason ?? (text.trim() ? source : 'empty');
+	if (reason || !text.trim()) return reason ?? 'empty';
+	// 段首编号由首行探针量出。段尾的生成内容跟着末字走，不能让它越过右缘。
+	const suffix = layout.style(element, '::after');
+	if (generates(suffix)) {
+		// 计数器、图片和未定宽的行内块没有可可靠量出的文字或盒宽。
+		if (
+			suffix.display === 'inline'
+				? suffix.content
+						.replace(/"(?:[^"\\]|\\.)*"/gu, '')
+						.replaceAll('/', '')
+						.trim()
+				: !/^inline-/u.test(suffix.display) || !suffix.width.endsWith('px')
+		)
+			return 'mismatch';
+		const width = generatedWidth(suffix, layout, lang);
+		if (!Number.isFinite(width)) return 'mismatch';
+		if (width) {
+			source.suffix = width;
+			add(element, { kind: 'edge', side: 'end', width, barrier: true });
+		}
+	}
+	return source;
 }
 
 /** 重读的一遍与上次内容、字体都一样，准备好的结果就能沿用。 */

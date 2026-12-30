@@ -88,6 +88,74 @@ p{max-width:400px;font:17px/2 "Song",serif;text-align:justify}
 </html>`;
 await perform(browsers, apart, async (tab, name, origin) => {
 	await tab.goto(origin);
+	// 先用独立的小段落核对真实的伪元素、方向和不可拆内容。排完、撤销，再启动后面的跟踪。
+	const edges = await tab.evaluate(async () => {
+		const url = '/engine.js';
+		const { createTypesetter } = await import(url);
+		const scope = document.createElement('section');
+		scope.innerHTML = `<style>
+section p { width: 6em; text-indent: 0 }
+#suffix::after { content: "尾" }
+#block::after { content: "尾"; display: block }
+</style>
+<p id="suffix" data-pz="原属性">甲乙丙丁戊己</p>
+<p id="block">甲乙丙丁</p>
+<p id="whole"><span style="white-space:nowrap">甲乙丙丁戊己庚</span></p>
+<p id="rtl">甲<span dir="rtl">abc</span>乙</p>`;
+		document.body.append(scope);
+		await document.fonts.ready;
+		const engine = createTypesetter(),
+			all = [...scope.querySelectorAll('p')],
+			saved = scope.innerHTML,
+			nodes = all.map((p) => p.firstChild);
+		engine.typeset(all);
+		const marks = all.map((p) => {
+			const info = engine.inspect(p);
+			return info?.reason ?? info?.status;
+		});
+		const suffix = scope.querySelector<HTMLElement>('#suffix') as HTMLElement;
+		const fits =
+			suffix.scrollWidth <= suffix.clientWidth && engine.inspect(suffix)?.plan?.lines.length === 2;
+		engine.reset(all);
+		const restored = scope.innerHTML === saved && all.every((p, i) => p.firstChild === nodes[i]);
+		// 行内标记会把同一行的局部偏移重新从零算起。错缝后逐宽核对原节点。
+		const links = document.createElement('p');
+		links.lang = 'en';
+		links.style.font = '18px/1.5 monospace';
+		links.innerHTML = 'red <a href="#sky">sky red</a> <em>sky</em> '.repeat(10);
+		scope.append(links);
+		const savedLinks = links.innerHTML,
+			children = [...links.querySelectorAll('a,em')].map(
+				(label) => [label, label.firstChild] as const,
+			);
+		let moved = false,
+			intact = true;
+		for (const width of [9.2, 10, 12, 15, 17.5]) {
+			links.style.width = `${width}em`;
+			engine.typeset([links]);
+			const plan = engine.inspect(links)?.plan;
+			moved ||= !!plan?.lines.some((l: { rules: string[] }) => l.rules.includes('错开白缝'));
+			intact &&= !!plan && links.scrollWidth <= links.clientWidth + 1;
+			engine.suspend([links]);
+			intact &&=
+				links.innerHTML === savedLinks &&
+				children.every(([label, node]) => label.isConnected && node === label.firstChild);
+		}
+		engine.reset([links]);
+		scope.remove();
+		return { marks, fits, restored, moved, intact };
+	});
+	assert.deepEqual(
+		edges,
+		{
+			marks: ['set', 'mismatch', 'narrow', 'direction'],
+			fits: true,
+			restored: true,
+			moved: true,
+			intact: true,
+		},
+		name,
+	);
 	await tab.evaluate(async () => {
 		const errors: string[] = [];
 		Object.assign(window, { errors });
@@ -148,11 +216,19 @@ await perform([...browsers, ...scaled], still, async (tab, name, origin) => {
 	}
 	const first = await quiet();
 	// 选着字的那一段要等选区离开，等的时候也不能空转。
-	await tab.evaluate(() => {
-		document.getSelection()?.selectAllChildren(document.querySelector('#chosen') as Element);
+	const selectedText = await tab.evaluate(() => {
+		const node = document.querySelector('#chosen') as Element;
+		document.getSelection()?.selectAllChildren(node);
 		(document.querySelector('main') as HTMLElement).style.width = '470px';
+		return document.getSelection()?.getRangeAt(0).toString();
 	});
 	const selected = await quiet();
+	assert.ok(selectedText);
+	assert.equal(
+		await tab.evaluate(() => document.getSelection()?.getRangeAt(0).toString()),
+		selectedText,
+		name,
+	);
 	await tab.evaluate(() => document.getSelection()?.removeAllRanges());
 	const seen = { first, selected, last: await quiet() };
 	const settled = { frames: 0, unset: [] };

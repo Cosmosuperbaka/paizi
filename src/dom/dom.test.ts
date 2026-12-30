@@ -142,6 +142,13 @@ describe('读取', () => {
 		expect(piece).toMatchObject({ whole: true });
 		expect(fragments('first')[0]).not.toHaveProperty('whole');
 	});
+	it('行内有另一个书写方向，或者文字字号为零，整段交还页面', () => {
+		expect(read('开头<span>正文</span>', [['span', { direction: 'rtl' }]])).toBe('direction');
+		expect(read('开头<span>正文</span>', [['span', { writingMode: 'vertical-rl' }]])).toBe(
+			'direction',
+		);
+		expect(read('开头<span>正文</span>', [['span', { fontSize: '0px' }]])).toBe('narrow');
+	});
 	it('页面自带的字距、词距与不换行带进片段', () => {
 		const list = fragments('甲<span>乙</span><span>丙</span>', [
 			['p', { letterSpacing: '1px', wordSpacing: '2px' }],
@@ -413,6 +420,51 @@ describe('写回与还原', () => {
 });
 
 describe('按实际版面校正', () => {
+	it('原文的换行和末行不必拉满，但实测越界要重排，不能靠没有换行标记蒙混过关', () => {
+		for (const suffix of ['', '<br>江面']) {
+			const { engine } = setup({}, { drift: (word) => (word === 'office' ? 3 : 0) });
+			const element = paragraph(`甲office${suffix}`, 42);
+			const original = element.outerHTML;
+			engine.typeset([element]);
+			const result = engine.inspect(element);
+			expect(result).toMatchObject({ status: 'set', rounds: 1 });
+			expect(result?.plan?.lines[0]?.break).toBe('wrap');
+			expect(lines(element)[0]).toBe('甲');
+			engine.reset([element]);
+			expect(element.outerHTML).toBe(original);
+		}
+	});
+	it('段尾生成的内容占最后一行的空间，无法量宽的内容交还给浏览器', () => {
+		const fake = page(),
+			element = paragraph('灯影江面', 40),
+			{ style } = fake.layout;
+		const engine = controller({}, fake.layout);
+		let content = '"尾"';
+		fake.layout.style = (node, name) =>
+			node === element && name === '::after'
+				? ({ ...style(element), display: 'inline', content } as CSSStyleDeclaration)
+				: style(node, name);
+		engine.typeset([element]);
+		expect(engine.inspect(element)?.plan?.lines).toHaveLength(2);
+		content = 'counter(note)';
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toMatchObject({ status: 'skipped', reason: 'mismatch' });
+		expect(element.innerHTML).toBe('灯影江面');
+	});
+	it('末字实测比预计宽时，连同段尾生成的文字一起校正', () => {
+		const { engine, layout } = setup({}, { drift: (word) => (word === 'office' ? 3 : 0) }),
+			element = paragraph('甲office', 52),
+			{ style } = layout;
+		layout.style = (node, name) =>
+			node === element && name === '::after'
+				? ({ ...style(element), display: 'inline', content: '"尾"' } as CSSStyleDeclaration)
+				: style(node, name);
+		engine.typeset([element]);
+		expect(engine.inspect(element)).toMatchObject({ status: 'set', rounds: 1 });
+		expect(lines(element)).toEqual(['甲', 'office']);
+		engine.reset([element]);
+		expect(element.innerHTML).toBe('甲office');
+	});
 	it('字宽和画布量的不一样时，复核一次就对齐，后面的段落不必再重写', () => {
 		const { engine } = setup({}, { drift: (text) => (text === 'office' ? -2 : 0) });
 		const [first, second] = [0, 1].map(() =>
@@ -478,9 +530,10 @@ describe('按实际版面校正', () => {
 			}
 		}
 	});
-	it('差得不多就保持接管并如实报告，差得离谱就还原成原来的样子', () => {
+	it('稍短就保持接管并如实报告，反复越界或差得离谱就还原', () => {
 		for (const [step, status] of [
-			[0.12, 'set'],
+			[-0.12, 'set'],
+			[0.12, 'skipped'],
 			[7, 'skipped'],
 		] as const) {
 			const fake = page();
@@ -645,6 +698,23 @@ describe('浮动旁边', () => {
 });
 
 describe('选区', () => {
+	it('暂时交回浏览器时保留正在选择的节点，选区离开才还原', () => {
+		const { engine } = setup(),
+			item = paragraph();
+		const original = item.firstChild,
+			html = item.outerHTML;
+		engine.typeset([item]);
+		const run = item.querySelector('.pz-run');
+		select(item);
+		engine.suspend([item]);
+		expect(engine.inspect(item)?.status).toBe('waiting');
+		expect(item.dataset.pz).toBe('stale');
+		expect(item.querySelector('.pz-run')).toBe(run);
+		select();
+		expect(item.outerHTML).toBe(html);
+		expect(item.firstChild).toBe(original);
+		expect(engine.inspect(item)).toBeUndefined();
+	});
 	it('选着文字的段落等选区离开再排，中途撤销就不排了', () => {
 		const { engine } = setup();
 		const [first, second] = [paragraph(), paragraph()];
@@ -946,6 +1016,117 @@ describe('页面自己改动内容', () => {
 		layout.lineEnd = (marker) => lineEnd(marker) + 30;
 		engine.typeset([element]);
 		expect(engine.inspect(element)).toMatchObject({ status: 'skipped', reason: 'stylesheet' });
+		const short = paragraph('一句。'),
+			original = short.outerHTML;
+		engine.typeset([short]);
+		expect(engine.inspect(short)).toEqual({ status: 'skipped', reason: 'stylesheet' });
+		expect(short.outerHTML).toBe(original);
+	});
+	it('比整栏还宽的图片、不换行的单词都留给浏览器，不写入溢出的行', () => {
+		const { engine, styles } = setup({ hyphenate: () => [4] });
+		for (const value of ['甲<img width="140">乙', '<span>typography</span>']) {
+			const item = paragraph(value, 35),
+				original = item.outerHTML;
+			const inner = item.querySelector('span');
+			if (inner) styles.set(inner, { whiteSpace: 'nowrap' });
+			engine.typeset([item]);
+			expect(engine.inspect(item)).toEqual({ status: 'skipped', reason: 'narrow' });
+			expect(item.outerHTML).toBe(original);
+		}
+	});
+	it('量不到字宽或行尾时不写入失准的断行', () => {
+		for (const issue of [{ measurable: false }, { lineEnd: () => Number.NaN }]) {
+			const { layout } = page(),
+				engine = controller({}, { ...layout, ...issue });
+			const item = paragraph(),
+				before = item.outerHTML;
+			engine.typeset([item]);
+			expect(engine.inspect(item)).toEqual({ status: 'skipped', reason: 'mismatch' });
+			expect(item.outerHTML).toBe(before);
+		}
+	});
+	it('单个字、首字或行内图片量坏，只跳过当段，不吞掉调用方的错误', () => {
+		const { layout } = page();
+		const invalid = {
+			...layout,
+			atomWidth: () => Number.NaN,
+			font: (key: Parameters<typeof layout.font>[0]) => {
+				const face = layout.font(key);
+				return {
+					...face,
+					measure: (text: string, size: number) =>
+						text.includes('坏') ? Number.NaN : face.measure(text, size),
+				};
+			},
+		};
+		const engine = controller({}, invalid),
+			failing = ['坏字', '好坏', '文字<img width="18">'].map((text) => paragraph(text)),
+			before = failing.map((element) => element.outerHTML),
+			healthy = paragraph();
+		engine.typeset([...failing, healthy]);
+		for (const item of failing)
+			expect(engine.inspect(item)).toEqual({ status: 'skipped', reason: 'mismatch' });
+		expect(failing.map((element) => element.outerHTML)).toEqual(before);
+		expect(engine.inspect(healthy)?.status).toBe('set');
+		const wrong = controller({ parameters: { line: -1 } }, invalid);
+		expect(() => wrong.typeset([paragraph()])).toThrow(RangeError);
+	});
+	it('页面原来的同名属性和元素保留，撤销时仍是原节点', () => {
+		const { engine } = setup();
+		const item = paragraph('一<span class="pz-run">处</span>原文');
+		item.dataset.pz = 'article';
+		const before = item.outerHTML,
+			child = item.querySelector('span');
+		engine.typeset([item]);
+		expect(engine.inspect(item)?.status).toBe('set');
+		engine.reset([item]);
+		expect(item.querySelector('span')).toBe(child);
+		expect(item.outerHTML).toBe(before);
+	});
+	it('接管页面时也能传入自己的词界，重排同一段不重复分词', () => {
+		const segment = vi.fn((value: string) =>
+			new Intl.Segmenter('zh', { granularity: 'word' }).segment(value),
+		);
+		const { engine } = setup({ words: { segment } });
+		const item = paragraph();
+		engine.typeset([item]);
+		item.dataset.width = '125';
+		engine.typeset([item]);
+		expect(segment).toHaveBeenCalledExactlyOnceWith(story);
+	});
+	it('临时交回后还原原文与节点，重用分词，改字后重新准备', () => {
+		const segment = vi.fn((value: string) =>
+			new Intl.Segmenter('zh', { granularity: 'word' }).segment(value),
+		);
+		const { engine } = setup({ words: { segment } });
+		const item = paragraph('河边的<em>一盏灯</em>照亮了晚归的行人。');
+		item.dataset.pz = 'original';
+		const html = item.outerHTML,
+			nodes = [...item.childNodes],
+			child = item.querySelector('em')?.firstChild;
+		engine.typeset([item]);
+		expect(engine.inspect(item)?.status).toBe('set');
+		engine.suspend([item, item]);
+		expect(item.outerHTML).toBe(html);
+		for (const [i, node] of nodes.entries()) expect(item.childNodes[i]).toBe(node);
+		expect(item.querySelector('em')?.firstChild).toBe(child);
+		expect(engine.inspect(item)).toBeUndefined();
+		item.dataset.width = '130';
+		engine.typeset([item]);
+		expect(segment).toHaveBeenCalledTimes(1);
+		engine.suspend([item]);
+		item.textContent = story;
+		engine.typeset([item]);
+		expect(segment).toHaveBeenCalledTimes(2);
+		engine.reset([item]);
+		expect(item.innerHTML).toBe(story);
+	});
+	it('页面入口把作者提供的词组交给断行器', () => {
+		const { engine } = setup({ terms: ['离线地图'], words: null });
+		const item = paragraph('打开文件，新建一个离线地图，再保存。', 95);
+		engine.typeset([item]);
+		expect(lines(item)[0]).toBe('打开文件，新建一个');
+		engine.reset([item]);
 	});
 
 	it('跟踪着的段落换了文字，当场重排', async () => {
@@ -966,7 +1147,8 @@ describe('页面自己改动内容', () => {
 		// 同一帧里再改，等下一帧排。
 		b.data = '一';
 		await mutated();
-		expect(empty.dataset.pz).toBe('stale');
+		expect(empty.innerHTML).toBe('一');
+		expect(empty.dataset.pz).toBeUndefined();
 		events.frame();
 		expect(empty.textContent).toBe('一');
 		stop();
@@ -993,6 +1175,29 @@ describe('页面自己改动内容', () => {
 		rival.disconnect();
 		stop();
 		expect(element.innerHTML).toBe(`${story}开${'啊'.repeat(count)}`);
+	});
+	it('整块正文移进侧栏就还原，移回来重新接管', async () => {
+		observers();
+		const { engine } = setup(),
+			element = paragraph();
+		const main = document.createElement('main'),
+			aside = document.createElement('aside'),
+			box = document.createElement('section');
+		document.body.append(main, aside);
+		box.append(element);
+		main.append(box);
+		place(element);
+		const stop = engine.watch(document, 'main p');
+		expect(engine.inspect(element)?.status).toBe('set');
+		aside.append(box);
+		await mutated();
+		expect(engine.inspect(element)).toBeUndefined();
+		expect(element.innerHTML).toBe(story);
+		main.append(box);
+		await mutated();
+		expect(engine.inspect(element)?.status).toBe('set');
+		stop();
+		expect(element.innerHTML).toBe(story);
 	});
 	it('两处跟踪的范围重叠，停掉一处，另一处照旧', () => {
 		observers();
@@ -1113,9 +1318,11 @@ describe('跟踪', () => {
 		expect(marks()).toEqual(['set', 'set']);
 		events.width(near, 84);
 		events.width(far, 84);
-		expect(marks()).toEqual(['stale', 'stale']);
+		expect(marks()).toEqual([undefined, undefined]);
+		expect([near, far].map((e) => e.innerHTML)).toEqual([story, story]);
+		expect(engine.inspect(far)).toBeUndefined();
 		events.frame();
-		expect(marks()).toEqual(['set', 'stale']);
+		expect(marks()).toEqual(['set', undefined]);
 		events.idle();
 		expect(marks()).toEqual(['set', 'set']);
 		expect(engine.inspect(near)?.plan?.lines[0]?.available).toBe(84);
@@ -1130,7 +1337,8 @@ describe('跟踪', () => {
 		events.width(element, 105.3125);
 		expect(element.dataset.pz).toBe('set');
 		events.width(element, 105.4);
-		expect(element.dataset.pz).toBe('stale');
+		expect(element.dataset.pz).toBeUndefined();
+		expect(element.innerHTML).toBe(story);
 		stop();
 	});
 	it('收起来再展开不重排；第一次有大小的段落只排它自己', () => {
@@ -1214,13 +1422,9 @@ describe('跟踪', () => {
 	});
 	it('浮动的图片载入、加进来、拿走，或者上面的内容变高，旁边的段落都跟着重排', async () => {
 		const events = observers(),
-			{ engine, floats, measure } = setup();
+			{ engine, floats, measure, styles } = setup();
 		const figure = document.createElement('figure');
 		figure.innerHTML = '<img>';
-		let cssFloat = 'none';
-		vi.stubGlobal('getComputedStyle', (element: Element) => ({
-			cssFloat: element === figure ? cssFloat : 'none',
-		}));
 		document.body.append(figure);
 		const list = [0, 1, 2].map(() => paragraph(story, 165));
 		for (const element of list) place(element, 100);
@@ -1240,7 +1444,7 @@ describe('跟踪', () => {
 		load();
 		expect(yielded()).toEqual([0, 0, 0]);
 		expect(tidy()).toBe(false);
-		cssFloat = 'left';
+		styles.set(figure, { cssFloat: 'left' });
 		load();
 		const rows = engine.inspect(list[0] as HTMLElement)?.plan?.lines.length ?? 0;
 		expect(yielded()).toEqual([rows, 7 - rows, 0]);
@@ -1436,7 +1640,8 @@ describe('跟踪', () => {
 		events.size(element, 105.04, height);
 		expect(element.dataset.pz).toBe('set');
 		events.size(element, 106, height);
-		expect(element.dataset.pz).toBe('stale');
+		expect(element.dataset.pz).toBeUndefined();
+		expect(element.innerHTML).toBe(story);
 		// 还没轮到它的时候，浏览器自己折行的样子也会报一次；排好以后又变回原来的大小。
 		events.size(element, 106, 300);
 		events.frame();
@@ -1515,6 +1720,23 @@ describe('跟踪', () => {
 });
 
 describe('浏览器量宽', () => {
+	it('量宽中途失败也要撤销为量字拆出来的节点', () => {
+		const element = paragraph('依次量几段字'),
+			node = element.firstChild as Text,
+			before = element.outerHTML,
+			layout = browserLayout();
+		vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(() => {
+			throw new Error('量宽中断');
+		});
+		expect(() =>
+			layout.textWidths([
+				{ node, start: 0, end: 2 },
+				{ node, start: 3, end: 5 },
+			]),
+		).toThrow('量宽中断');
+		expect(element.outerHTML).toBe(before);
+		expect([...element.childNodes]).toEqual([node]);
+	});
 	const key = {
 		font: '16px serif',
 		lang: 'ja',

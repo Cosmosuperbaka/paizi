@@ -13,6 +13,7 @@ export function createTypesetter(options: TypesetterOptions = {}): Typesetter {
 	};
 	return {
 		typeset: (elements) => live().typeset(elements),
+		suspend: (elements) => live().suspend(elements),
 		reset: (elements) => live().reset(elements),
 		watch: (root, selector) => live().watch(root, selector),
 		inspect: (element) => live().inspect(element),

@@ -274,6 +274,13 @@ export function page(
 	const fonts = new Map<string, FontSource>();
 	const layout: Layout = {
 		style: (element, name) => (name ? pseudo(element, name) : style(element)),
+		measurable: true,
+		scale: () => 1,
+		near(element, margin) {
+			const box = element.getBoundingClientRect();
+			if (box.width && box.height)
+				return box.bottom >= -margin && box.top <= window.innerHeight + margin;
+		},
 		box: (element) => ({
 			left: 0,
 			top: 0,
@@ -324,6 +331,11 @@ export function page(
 				{ textAlign, width: full } = style(paragraph);
 			const spare = px(full) - end;
 			return end + (textAlign === 'center' ? spare / 2 : textAlign === 'right' ? spare : 0);
+		},
+		lastEnd(node) {
+			const host = node instanceof Element ? node : node.parentElement;
+			const paragraph = host?.closest('[data-pz]');
+			return paragraph ? measure(paragraph).get(null) : undefined;
 		},
 		forget: () => undefined,
 	};
