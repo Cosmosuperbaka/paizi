@@ -33,6 +33,8 @@ export function createHyphenator(
 	{ lang: own, patterns, exceptions = '' }: HyphenationData,
 	{ left = 2, right = 3, min = 6 }: HyphenatorOptions = {},
 ) {
+	if (![left, right, min].every((n) => Number.isSafeInteger(n) && n >= 0))
+		throw new RangeError('断词长度须为非负安全整数');
 	const rules = new Map<string, number[]>();
 	let longest = 0;
 	for (const pattern of patterns.split(/\s+/u)) {
@@ -42,7 +44,7 @@ export function createHyphenator(
 		let at = 0;
 		for (const char of pattern) {
 			if (char >= '0' && char <= '9') scores[at] = Number(char);
-			else at++;
+			else at += char.length;
 		}
 		rules.set(letters, scores);
 		longest = Math.max(longest, letters.length);
@@ -70,7 +72,9 @@ export function createHyphenator(
 	}
 	return (word: string, lang?: string): readonly number[] => {
 		const key = word.toLowerCase();
-		if (key.length < min || (language && lang && other(lang))) return [];
+		// 大小写转换有时会增加码元，例如 İ 变成 i 和组合点。这时模式里的下标不能拿来切原词。
+		if (key.length !== word.length || key.length < min || (language && lang && other(lang)))
+			return [];
 		let points = known.get(key);
 		if (points) return points;
 		const text = `.${key}.`,
@@ -84,7 +88,8 @@ export function createHyphenator(
 			}
 		}
 		points = [];
-		for (let k = left; k <= key.length - right; k++) if ((scores[k + 1] ?? 0) % 2) points.push(k);
+		for (let k = Math.max(1, left); k <= key.length - Math.max(1, right); k++)
+			if ((scores[k + 1] ?? 0) % 2) points.push(k);
 		known.set(key, points);
 		return points;
 	};

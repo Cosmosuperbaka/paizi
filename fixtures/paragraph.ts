@@ -89,12 +89,14 @@ export function paragraph({ int, next, pick }: Random, length = 6 + int(9)): Fra
 export function rendered(plan: Plan, line: Line, blanks: [start: number, end: number][] = []) {
 	const { fragments } = plan;
 	let total = 0,
+		previousLetter = 0,
 		// 还没决定要不要显示的空白：行尾的会被收掉，连续几个只留第一个。
 		pending: number | undefined,
 		started = false;
 	/** 要画东西了，前面攒着的空白才算数。 */
 	const show = () => {
-		if (pending !== undefined) blanks.push([total, total + pending]);
+		// 可见词距从前一字形的自然末端量起，和浏览器逐字取起点的口径一样。
+		if (pending !== undefined) blanks.push([total - previousLetter, total + pending]);
 		total += pending ?? 0;
 		pending = undefined;
 		started = true;
@@ -106,6 +108,7 @@ export function rendered(plan: Plan, line: Line, blanks: [start: number, end: nu
 		if (!item) continue;
 		if (item.kind === 'atom' || item.kind === 'edge') {
 			if (item.kind === 'atom') show();
+			if (item.kind === 'atom' || item.width) previousLetter = 0;
 			total += item.width;
 		}
 		if (item.kind !== 'text') continue;
@@ -128,7 +131,8 @@ export function rendered(plan: Plan, line: Line, blanks: [start: number, end: nu
 			show();
 			total += run?.fullWidth ? item.size : item.font.measure(char, item.size);
 			if (i >= glyph) {
-				total += run?.letter ?? 0;
+				previousLetter = run?.letter ?? 0;
+				total += previousLetter;
 				glyph = i + joined(item.text.slice(0, run ? run.end.offset : end), i, item.ligatures);
 			}
 			if (item.font.measure(char, item.size) && item.tracking) total += item.tracking;

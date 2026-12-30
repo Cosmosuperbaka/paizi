@@ -6,7 +6,7 @@ export const ASCII_NO_START = ASCII_POINT + ASCII_CLOSING;
 export const ASCII_NO_END = '([{$¥';
 export const NUMBER_SUFFIX = '%％‰°℃℉';
 export const NUMBER_SIGN = '+-−±＋－';
-export const NUMBER_SEPARATOR = '.,．，';
+export const NUMBER_SEPARATOR = '.,．，:：';
 export const WORD_BREAK_AFTER = '/.-_?&=#@\\';
 /** 西文语境里的破折号，后面可以断行。 */
 export const WESTERN_DASH = '—–';

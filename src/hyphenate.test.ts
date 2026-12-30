@@ -41,3 +41,11 @@ it('模式取最大的数字，偶数压住奇数', () => {
 	expect(own('abce')).toEqual([1, 2]);
 	expect(own('abcd')).toEqual([1]);
 });
+it('拒绝负值、无穷或小数长度，模式下标与原文的 UTF-16 偏移一致', () => {
+	for (const option of [{ left: -1 }, { right: -Infinity }, { min: 1.2 }])
+		expect(() => createHyphenator({ patterns: 'a1b' }, option)).toThrow(RangeError);
+	const own = createHyphenator({ patterns: '𐐨1b a1b .1a b1.' }, { left: 0, right: 0, min: 1 });
+	expect(own('𐐨b')).toEqual([2]);
+	expect(own('ab')).toEqual([1]);
+	expect(own('İab')).toEqual([]);
+});

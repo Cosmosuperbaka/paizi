@@ -59,6 +59,21 @@ const run = (plan: Plan, char: string, line: Line = plan.lines[0]!) =>
 	});
 
 describe('禁则', () => {
+	it('不换行的行内元素可以包着图片，首字母自动大写的词也不能被强拆', () => {
+		const whole = lay(
+			[
+				text('令', { nowrap: 1 }),
+				{ kind: 'atom', width: 10, nowrap: 1 },
+				text('牌', { nowrap: 1 }),
+			],
+			15,
+		);
+		expect(whole.lines).toHaveLength(1);
+		expect(whole.lines[0]!.overflow).toBeCloseTo(15);
+		const capital = lay([text('riverbank', { whole: true })], 20, { hyphenate: () => [5] });
+		expect(capital.lines).toHaveLength(1);
+		expect(capital.lines[0]!.overflow).toBeGreaterThan(0);
+	});
 	it.each([
 		['（〔［｛〈《「『【〖', K.open],
 		['）〕］｝〉》」』】〗', K.close],
@@ -131,7 +146,11 @@ describe('禁则', () => {
 		expect(section('2026 年').rule[4]).toBe('数字接汉字');
 	});
 	it('不换行空格与黏字符两侧不断，零宽空格与断点元素可断', () => {
-		expect(section('甲\u00a0乙').rule.slice(1, 3)).toEqual(['不换行空格', '不换行空格']);
+		for (const char of ['\u00a0', '\u202f', '\u2007', '\u2011']) {
+			const value = `甲${char}乙`;
+			expect(rows(lay(value, 15))).toEqual([value]);
+			expect(section(value).rule.slice(1, 3)).toEqual(['不换行空格', '不换行空格']);
+		}
 		for (const char of ['\u2060', '\ufeff']) expect(section(`甲${char}乙`).rule[1]).toBe('黏字符');
 		expect(section('ab\u200bcd').rule[2]).toBe('');
 		const plan = lay([text('longer'), { kind: 'opportunity' }, text('word')], 35);
@@ -216,6 +235,12 @@ describe('字素与量宽', () => {
 			11 + 11 + 2 + 6 + 6,
 			6,
 		);
+	});
+	it('同一个西文词里换了字距，量宽按各片段自己的字距算', () => {
+		const value = [text('ab', { tracking: 1 }), text('cd', { tracking: 2 }), text('e')];
+		const plan = lay(value);
+		expect(plan.lines[0]!.natural).toBe(31);
+		expect(rendered(plan, plan.lines[0]!)).toBe(31);
 	});
 });
 
@@ -382,6 +407,29 @@ describe('标点挤压', () => {
 		const quoted = { fullWidth: '“”', ink: { '“': middle, '”': middle } };
 		expect(lay([text('甲“乙”', quoted)]).lines[0]!.natural).toBe(35);
 	});
+	it('居中的全宽间隔号从两边等量收，笔画偏向一侧就按较窄的一侧取限', () => {
+		for (const [ink, capacity] of [
+			[[0.4, 0.6], 5],
+			[[0.2, 0.6], 4],
+			[[0.2, 0.95], 1],
+		] as const) {
+			const plan = lay([text('甲・乙', { ink: { '・': ink } })], 30 - capacity);
+			expect(plan.lines).toHaveLength(1);
+			expect(run(plan, '・')).toMatchObject({
+				letter: near(-capacity / 2),
+				before: near(-capacity / 2),
+			});
+			expect(rendered(plan, plan.lines[0]!)).toBeCloseTo(30 - capacity, 6);
+		}
+		expect(lay('甲·乙').lines[0]!.natural).toBe(25);
+	});
+	it('行宽有余量时不把连接号和分隔号的两侧单独撑开', () => {
+		for (const sign of ['—', '–', '～', '／']) {
+			const p = readParagraph([text(`甲乙${sign}丙丁`)], { words: null });
+			const g = new Geometry(p.sections[0]!, p);
+			expect(Array.from(g.seam.slice(1, 5))).toEqual([1, 0, 0, 1]);
+		}
+	});
 	it('带边框的元素边缘保留自己的空白', () => {
 		const boxed = lay([edge('start', 3, true), text('（甲）'), edge('end', 3, true), text('，')]);
 		expect(boxed.lines[0]!.natural).toBe(3 + 30 + 3 + 5);
@@ -424,7 +472,7 @@ describe('断行的取舍', () => {
 				result.push({ segment, index, input: value });
 				index += segment.length;
 			}
-			return result as unknown as Intl.Segments;
+			return result;
 		},
 	});
 	it('不拆汉语词，代价是上一行每道缝多一点点', () => {
@@ -443,6 +491,47 @@ describe('断行的取舍', () => {
 		);
 	/** 照接缝分成不宜拆开的几段。 */
 	const parts = (value: string, list: string[]) => phrases(value, { words: words(list) }).join('/');
+	it('作者标出的断点不收词内和短语的代价，代码也不套用自然语言的规则', () => {
+		for (const fragments of [
+			[text('水\u200b位')],
+			[text('水'), { kind: 'opportunity' } as const, text('位')],
+			[text('水位', { code: true })],
+		]) {
+			const a = readParagraph(fragments, { words: words(['水位']) }).sections[0]!;
+			expect(a.inner[1]).toBeUndefined();
+			expect(a.stranded[1]).toBeUndefined();
+		}
+		expect(section('灯，江\u200b边').stranded[3]).toBeUndefined();
+	});
+	it('停顿旁边只留一个汉字时加价，夹注、数值与短词看完整的上下文', () => {
+		const tags = (s: string, extra = {}) => section(s, extra).stranded.filter(Boolean);
+		expect(tags('过桥，江边')).toEqual(['小句孤字', '小句孤字']);
+		expect(tags('“江边”，')).toEqual(['小句孤字']);
+		expect(tags('桥，灯，船')).toEqual([]);
+		expect(tags('3公斤，20 kg.')).toEqual(Array(3).fill('数值与单位'));
+		expect(tags('3小时和20厘米')).toEqual(Array(4).fill('数值与单位'));
+		expect(tags('8 分钟、16 平方公里、20 千瓦时')).toEqual(Array(9).fill('数值与单位'));
+		expect(tags('200 KB, 25 KiB/s. (30 °C)')).toEqual(Array(3).fill('数值与单位'));
+		expect(tags('3 公\u200b里')).toEqual([]);
+		expect(tags('3 公\u00ad里')).toEqual([]);
+		expect(tags('7 小時、8 分鐘、3 平方公尺、20 攝氏度')).toEqual(Array(11).fill('数值与单位'));
+		expect(tags('兩億三千')).toEqual(['连续数词', '连续数词']);
+		expect(tags('3小区和20公司')).toEqual([]);
+		expect(tags('四千六百')).toEqual(['连续数词', '连续数词']);
+		expect(tags('型号 USB 插座')).toContain('缩写接中文');
+		expect(tags('xUSB 插座')).not.toContain('缩写接中文');
+		expect(tags('USB 的参数')).not.toContain('缩写接中文');
+		expect(tags('The bank of the river')).toEqual(['短词避尾', '短词避尾', '短词避尾']);
+		expect(tags('breathe deeply at home')).toEqual([]);
+		expect(tags('the river', { lang: 'fr' })).toEqual([]);
+		expect(tags('the river', { code: true })).toEqual([]);
+		expect(tags('the\u200b river')).toEqual([]);
+		expect(tags('20 kgx')).toEqual([]);
+		const cut = (options: PrepareOptions) => lay('the river', 16, options).lines[0]!.rules;
+		expect(cut({})).toContain('短词避尾');
+		expect(cut({ words: null })).not.toContain('短词避尾');
+		expect(cut({ parameters: { latin: { stranded: 0 } } })).not.toContain('短词避尾');
+	});
 	it('间隔号两侧的单字算同一个人名，不把前面的虚词算进来', () => {
 		expect(inner('我和伊凡·屠格涅夫，')).toEqual([3, 6, 7, 8]);
 	});
@@ -453,6 +542,13 @@ describe('断行的取舍', () => {
 		expect(inner('在第三十回')).toEqual([2, 3, 4]);
 		// 常独自成词的字不并进去。
 		expect(inner('混排时的间距')).toEqual([1, 5]);
+	});
+	it('连续单字里，动词后面的颜色、大小等修饰语另起一组', () => {
+		expect(parts('拎红伞', [])).toBe('拎/红伞');
+		expect(parts('骑白马', [])).toBe('骑/白马');
+		expect(parts('提大桶浇花', [])).toBe('提/大桶/浇花');
+		expect(parts('打开关', ['打开'])).toBe('打开/关');
+		expect(parts('拎红\u200b伞', [])).not.toContain('红伞');
 	});
 	it('词典只收了前半截的词，后缀跟着它', () => {
 		const list = ['浏览', '服务', '工程', '可读', '成功', '数据', '一个', '器用'];
@@ -518,6 +614,14 @@ describe('断行的取舍', () => {
 		expect(plan.lines.at(-1)!.orphan).toBe(false);
 		expect(rows(plan).at(-1)!.length).toBeGreaterThanOrEqual(3);
 	});
+	it('窄栏里给末行留一个字，仍可关掉这项偏好', () => {
+		const value = '甲乙丙丁戊己庚辛壬癸甲乙丙。';
+		const tail = (parameters: ParameterOverrides) =>
+			rows(lay(value, 120, { words: null, parameters })).at(-1);
+		expect(tail({})).toBe('乙丙。');
+		expect(tail({ han: { orphanScale: 1 } })).toBe('丙。');
+		expect(tail({ orphan: 0 })).toBe('丙。');
+	});
 	it('宁可收标点也不把行拉松', () => {
 		const plan = lay('一二，三四《五》六七八九十', 95, { words: null });
 		expect(plan.lines[0]!.looseness).toBeLessThan(0);
@@ -554,6 +658,20 @@ describe('断行的取舍', () => {
 		] as const)
 			expect(cost(value, at), value).toBe(defaults.unpaused);
 	});
+	it('同一词里的多处断点共享首字母与词尾判断，数断片时忽略撇号和引号', () => {
+		const p = readParagraph([text('“Ab’cdefgh,”')], { hyphenate: () => [2, 3, 4, 5, 6] }),
+			a = p.sections[0]!,
+			g = new Geometry(a, p);
+		const marks = a.rule.flatMap((rule, i) => (rule === '断词' ? [i] : []));
+		expect(marks).toHaveLength(5);
+		const base =
+			defaults.latin.hyphen + defaults.hyphenCapital + defaults.hyphenLast + defaults.unpaused;
+		for (const i of marks) {
+			const length = (s: string[]) => s.filter((c) => /\p{L}/u.test(c)).length;
+			const short = length(a.text.slice(0, i)) < 3 || length(a.text.slice(i)) < 4;
+			expect(g.breakCost[i]).toBeCloseTo(base + (short ? defaults.hyphenShort : 0), 6);
+		}
+	});
 	it('断词不留两三个字母的一截，单个字母的词不留在行尾', () => {
 		const points = () => [2, 4, 7];
 		const [head, middle, tail] = [2, 4, 7].map((at) => cost('typography is', at, points)) as [
@@ -588,6 +706,31 @@ describe('断行的取舍', () => {
 			expect(rules(value), value).not.toContain('断词');
 		expect(rules('typography', { code: true })).not.toContain('断词');
 		expect(rules('typography', { whole: true })).not.toContain('断词');
+	});
+	it('软连字符和断词表都不能盖过不换行、黏字符和代码', () => {
+		for (const fragments of [
+			[text('typography', { nowrap: 1 })],
+			[text('typo\u00adgraphy', { nowrap: 1 })],
+			[text('typo\u2060graphy')],
+			[text('typo\ufeff\u00adgraphy')],
+			[text('typo'), text('graphy', { code: true })],
+			[text('typo', { whole: true }), text('graphy')],
+		]) {
+			const { rule } = readParagraph(fragments, { hyphenate: () => [4] }).sections[0]!;
+			expect(rule).not.toContain('断词');
+		}
+	});
+	it('原文给过软连字符就先照它断，断完还放不下才用断词表', () => {
+		const options = { hyphenate: () => [2, 5, 7] };
+		const word = 'typog\u00adraphy';
+		const p = readParagraph([text(word)], options);
+		const g = new Geometry(p.sections[0]!, p);
+		expect(g.points(31)).toEqual([0, 5, 10]);
+		expect(g.points(18)).toEqual([0, 2, 5, 7, 10]);
+		expect(rows(lay(word, 31, options))).toEqual(['typog\u00ad', 'raphy']);
+		const tight = lay(word, 18, options);
+		expect(tight.lines.every(({ overflow }) => !overflow)).toBe(true);
+		expect(tight.lines.slice(0, -1).every(({ hyphen }) => hyphen)).toBe(true);
 	});
 	it('分隔符后的断点只给长词，协议与首尾一两个字符不拆', () => {
 		expect(
@@ -651,16 +794,54 @@ describe('西文的松紧', () => {
 		);
 	};
 
-	it('字距和词距按同一个比例伸缩，到顶以后全由词距承担', () => {
+	it('字距和词距按比例伸缩，分别遵守放宽与收紧上限，到顶以后全由词距承担', () => {
 		const limit = 1 - defaults.wordMin,
 			lines = filled().map(({ line }) => line);
-		for (const { looseness, tracking } of lines)
-			expect(tracking / defaults.latin.tracking).toBeCloseTo(
-				Math.max(-1, Math.min(1, looseness / limit)),
-				1,
-			);
+		for (const { looseness, tracking } of lines) {
+			const cap = tracking < 0 ? defaults.latin.tightTracking! : defaults.latin.tracking;
+			expect(Math.abs(tracking)).toBeLessThanOrEqual(cap + 1e-9);
+			expect(tracking / cap).toBeCloseTo(Math.max(-1, Math.min(1, looseness / limit)), 1);
+		}
 		expect(lines.some(({ looseness }) => looseness < -limit / 2)).toBe(true);
 		expect(lines.some(({ looseness }) => looseness > limit)).toBe(true);
+	});
+	it('词间空格只承担分给它的伸缩，不再叠加两份字距', () => {
+		let compressed = 0,
+			stretched = 0;
+		for (const { plan, line } of filled()) {
+			const gaps: [number, number][] = [];
+			rendered(plan, line, gaps);
+			const natural = text(' ', { size: 100 }).font.measure(' ', 100);
+			if (gaps.length < 2) continue;
+			const actual = gaps.reduce((sum, [a, b]) => sum + b - a, 0) / (natural * gaps.length);
+			// 字距取整的尾差由空格均分。此处的字号是 100 px。
+			expect(actual).toBeCloseTo(1 + line.looseness, 2);
+			expect(actual).toBeGreaterThanOrEqual(defaults.wordMin - 0.002);
+			if (actual > 1) stretched++;
+			if (actual < 1) compressed++;
+		}
+		expect(Math.min(stretched, compressed)).toBeGreaterThan(5);
+	});
+	it('在词距允许的区间里取整，一道空格不用替几十个字母兜底', () => {
+		for (const wordMin of [0.775, 0.98, 1]) {
+			for (const size of [6, 10, 17]) {
+				const word = 'X'.repeat(35);
+				const ready = prepareParagraph([text(`${word} ${word}`, { size })], {
+					parameters: { wordMin },
+				});
+				for (const shrink of [0.01, 0.39, 0.48, 0.72, 0.84, 1.11]) {
+					const plan = planParagraph(ready, { widths: size * (35.3 - shrink) });
+					expect(plan.lines).toHaveLength(1);
+					const line = plan.lines[0]!,
+						gaps: [number, number][] = [];
+					expect(rendered(plan, line, gaps)).toBeCloseTo(line.available, 6);
+					const [l, r] = gaps[0]!;
+					expect(r - l).toBeGreaterThanOrEqual(0.3 * size * wordMin - 1e-6);
+					expect(r - l).toBeLessThanOrEqual(0.3 * size + 1e-6);
+					expect(line.compression[0]).toBeGreaterThanOrEqual(0);
+				}
+			}
+		}
 	});
 	it('一行里的字母和空格动得一样多，连字不拆开', () => {
 		let joins = 0;
@@ -713,7 +894,7 @@ describe('西文的松紧', () => {
 				// 只留河流一项，按像素计。
 				parameters: {
 					protrusion: 0,
-					latin: { contrast: 0, repeatStart: 0, repeatEnd: 0, river: 100 },
+					latin: { contrast: 0, repeatStart: 0, repeatEnd: 0, river: 100, riverShift: 0 },
 				},
 			});
 			const blanks = plan.lines.map((line) => {
@@ -731,6 +912,136 @@ describe('西文的松紧', () => {
 			});
 		}
 		expect(shifted).toBeGreaterThan(5);
+	});
+	it('保持断点、行宽与词距总量，错开连续三行的空白', () => {
+		const value = 'red sky red sky '.repeat(10);
+		const before = lay(value, 70, { parameters: { latin: { riverShift: 0 } } }),
+			after = lay(value, 70);
+		expect(rows(before)).toEqual(rows(after));
+		expect(after.cost).toBe(before.cost);
+		const gaps = (plan: Plan) =>
+			plan.lines.map((line) => {
+				const list: [number, number][] = [];
+				expect(rendered(plan, line, list)).toBeCloseTo(line.used, 6);
+				return list;
+			});
+		const a = gaps(before),
+			b = gaps(after);
+		const add = (row: [number, number][]) => row.reduce((sum, [l, r]) => sum + r - l, 0);
+		for (const [i, row] of b.entries()) {
+			expect(add(row)).toBeCloseTo(add(a[i]!), 6);
+			expect(after.lines[i]!.runs.length).toBeLessThanOrEqual(before.lines[i]!.runs.length + 1);
+			for (const [j, [l, r]] of row.entries()) {
+				const [left, right] = a[i]![j]!;
+				expect(Math.abs(r - l - (right - left))).toBeLessThanOrEqual(
+					10 * defaults.latin.riverShift! + 1e-6,
+				);
+				expect(r - l).toBeGreaterThanOrEqual(3 * defaults.wordMin - 1e-6);
+				expect(r - l).toBeLessThanOrEqual(4.5 + 1e-6);
+			}
+		}
+		const overlap = (list: typeof a) => {
+			let sum = 0;
+			for (let i = 2; i < list.length; i++)
+				for (const [l, r] of list[i]!)
+					for (const [x, y] of list[i - 1]!)
+						for (const [u, v] of list[i - 2]!)
+							sum += Math.max(0, Math.min(r, y, v) - Math.max(l, x, u));
+			return sum;
+		};
+		expect(overlap(b)).toBeLessThan(overlap(a));
+		expect(after.lines.some((line) => line.rules.includes('错开白缝'))).toBe(true);
+	});
+	it('恰好装满的行也能错缝，原样短末行不另加标记', () => {
+		const value = `${'red sky red sky '.repeat(8)}red sky`;
+		const before = lay(value, 69, { parameters: { latin: { riverShift: 0 } } }),
+			after = lay(value, 69);
+		expect(before.lines.every((l) => !l.runs.length)).toBe(true);
+		expect(rows(after)).toEqual(rows(before));
+		expect(after.lines.some((l) => l.rules.includes('错开白缝'))).toBe(true);
+		expect(after.lines.at(-1)!.runs).toEqual([]);
+		for (const l of after.lines) {
+			expect(l.runs.length).toBeLessThanOrEqual(2);
+			expect(rendered(after, l)).toBeCloseTo(l.used, 6);
+		}
+	});
+	it('复核按原词距重新分配，已经收紧的末行只参与观察', () => {
+		const value = 'we saw a sail '.repeat(6);
+		const before = lay(value, 91, { parameters: { latin: { riverShift: 0 } } }),
+			after = lay(value, 91);
+		expect(rows(after)).toEqual(rows(before));
+		expect(before.lines.at(-1)!.runs.length).toBeGreaterThan(0);
+		expect(after.lines.at(-1)).toEqual(before.lines.at(-1));
+		for (const [i, line] of after.lines.slice(0, -1).entries()) {
+			expect(line.rules.filter((rule) => rule === '错开白缝')).toHaveLength(1);
+			expect(rendered(after, line)).toBeCloseTo(before.lines[i]!.used, 6);
+			expect(line.runs).toHaveLength(2);
+			for (const run of line.runs)
+				expect(Math.abs(run.word - before.lines[i]!.runs[0]!.word)).toBeLessThanOrEqual(
+					10 * defaults.latin.riverShift! + 1e-6,
+				);
+		}
+	});
+	it('透明的行内元素和分片不会改变错缝的位置，写回区间也不跨节点', () => {
+		const plain = lay('red sky red sky '.repeat(8), 70);
+		const marked = lay(
+			Array.from({ length: 8 }, () => [
+				text('red '),
+				edge('start'),
+				text('sky red', { font: { ...font, id: '强调' } }),
+				edge('end'),
+				text(' sky '),
+			]).flat(),
+			70,
+		);
+		expect(rows(marked)).toEqual(rows(plain));
+		expect(marked.lines.some((l) => l.rules.includes('错开白缝'))).toBe(true);
+		for (const [i, l] of marked.lines.entries()) {
+			const a: [number, number][] = [],
+				b: [number, number][] = [];
+			expect(rendered(marked, l, a)).toBeCloseTo(rendered(plain, plain.lines[i]!, b), 6);
+			expect(a).toEqual(b);
+			for (const r of l.runs) expect(r.start.fragment).toBe(r.end.fragment);
+		}
+	});
+	it('错缝尊重原本的行起点、硬换行和作者设定的间距', () => {
+		const value = 'red sky red sky '.repeat(10);
+		const repeated = [text(value), { kind: 'break' } as const, text(value)];
+		const moved = (p: Plan) => p.lines.some((line) => line.rules.includes('错开白缝'));
+		expect(moved(lay(value, 70, { starts: Array.from({ length: 10 }, (_, i) => i * 100) }))).toBe(
+			false,
+		);
+		expect(moved(lay(value, 70, { parameters: { latin: { river: 0 } } }))).toBe(false);
+		expect(moved(lay([text(value, { spacing: 1 })], 70))).toBe(false);
+		expect(moved(lay([text(value, { tracking: 0.1 })], 70))).toBe(false);
+		expect(moved(lay(value, 70, { mode: 'ragged' }))).toBe(false);
+		const parts = lay(repeated, 70),
+			one = lay(value, 70);
+		expect(parts.lines.map((l) => l.runs.map((r) => r.word))).toEqual(
+			[...one.lines, ...one.lines].map((l) => l.runs.map((r) => r.word)),
+		);
+	});
+	it('栏宽相等时仍区分左右错开的两行，末行按实际跟随的词距算', () => {
+		const value = 'we see we see we see we see';
+		const pair = (starts: number[]) => {
+			const plan = lay(value, 64, {
+				starts,
+				parameters: { latin: { contrast: 0, repeatStart: 0, repeatEnd: 0, river: 10 } },
+			});
+			expect(plan.lines).toHaveLength(2);
+			const blanks = plan.lines.map((line, i) => {
+				const gaps: [number, number][] = [];
+				rendered(plan, line, gaps);
+				return gaps.map(([a, b]) => [a + starts[i]!, b + starts[i]!] as const);
+			});
+			let actual = 0;
+			for (const [a, b] of blanks[0]!)
+				for (const [c, d] of blanks[1]!) actual += Math.max(0, Math.min(b, d) - Math.max(a, c));
+			expect(plan.lines[1]!.pairCost).toBeCloseTo(actual, 6);
+			return actual;
+		};
+		expect(pair([0, 0])).toBeGreaterThan(pair([7, 0]));
+		expect(pair([-2, 5])).toBe(pair([0, 7]));
 	});
 	it('只有一个词的行，差一点就满的靠字距拉满，前面是什么字都一样', () => {
 		const lines = ['', 'a ', 'the river ', 'and yet more ', 'still and yet more '].map((before) => {
@@ -776,6 +1087,12 @@ describe('版式', () => {
 		expect(first('（甲乙', { ink }, { parameters: { trimOpening: false } }).natural).toBe(30);
 		// 行中间的不动。
 		expect(first('甲，乙', { ink }).natural).toBe(30);
+	});
+	it('字面偏向一侧但笔画越过中线时，最多收到笔画为止', () => {
+		const plan = lay([text('（甲，', { ink: { '（': [0.4, 0.93], '，': [0.04, 0.62] } })]);
+		expect(run(plan, '（')?.before).toBeCloseTo(-4);
+		expect(run(plan, '，')?.letter).toBeCloseTo(-3.8);
+		expect(plan.lines[0]!.natural).toBeCloseTo(22.2);
 	});
 	it('两端对齐的行恰好占满，末行按自然宽度', () => {
 		const plan = lay('傍晚的风从江面上吹过来带着一点潮湿的气味岸边的灯亮起', 96);
@@ -839,8 +1156,21 @@ describe('版式', () => {
 		expect(last!.looseness).toBeCloseTo(Math.min(0.15, Math.max(0, upper!.looseness)), 6);
 	});
 	it('左齐只选断点，不拉不挤', () => {
-		const plan = lay('傍晚的风从江面上吹过来，带着一点潮湿的气味。', 73, { mode: 'ragged' });
-		for (const line of plan.lines) expect(line.looseness).toBe(0);
+		for (const [value, width] of [
+			['傍晚的风从江面上吹过来，带着一点潮湿的气味。', 73],
+			['甲乙丙，丁', 46],
+			['the next', 37],
+			['abcdefgh', 39.5],
+		] as const) {
+			const plan = lay(value, width, { mode: 'ragged' });
+			expect(plan.lines.length).toBeGreaterThan(1);
+			for (const line of plan.lines) {
+				expect(line.looseness).toBe(0);
+				expect(line.tracking).toBe(0);
+				expect(line.compression).toEqual([0, 0, 0, 0]);
+				expect(line.overflow).toBe(0);
+			}
+		}
 	});
 	it('均衡用最少的行数，各行差不多长，优先断在标点后', () => {
 		const value = '从零开始写一个排版引擎：断行、挤压与留白';
@@ -848,6 +1178,19 @@ describe('版式', () => {
 			plan = lay(value, 150, { mode: 'balance' });
 		expect(plan.lines).toHaveLength(greedy);
 		expect(rows(plan)[0]).toBe('从零开始写一个排版引擎：');
+	});
+	it('标题把首行缩进留出来，末行也计入余白偏差，偏好不能改变行数', () => {
+		const options = { mode: 'balance', words: null } as const;
+		const plan = lay('甲乙丙丁戊己庚辛壬癸', [50, 70], options);
+		expect(rows(plan)).toEqual(['甲乙丙丁', '戊己庚辛壬癸']);
+		const odd = lay('甲乙丙丁戊己庚辛壬', 60, options);
+		expect(odd.lines.at(-1)!.cost).toBeCloseTo(defaults.line + defaults.balance / 4, 6);
+		const heavy = lay('甲乙，丙丁戊己，庚辛', 60, {
+			...options,
+			parameters: { balanceBreak: 100000 },
+		});
+		expect(heavy.lines).toHaveLength(2);
+		expect(heavy.lines.every(({ overflow }) => !overflow)).toBe(true);
 	});
 	it('前几行可以更窄，原有换行后接着数行号', () => {
 		const plan = lay([text('甲乙丙丁'), { kind: 'break' }, text('戊己庚辛')], [20, 30, 40]);
@@ -879,6 +1222,48 @@ describe('版式', () => {
 		expect(() => lay('甲', 10, { parameters: { han: { hyphen: Number.NaN } } })).toThrow(
 			RangeError,
 		);
+		for (const starts of [[], [0, Number.NaN]])
+			expect(() => lay('甲', 10, { starts })).toThrow(RangeError);
+		expect(() => lay('灯', 10, { parameters: { wordMin: 1.2 } })).toThrow(RangeError);
+		expect(() => lay([text('灯', { size: 0 })])).toThrow(RangeError);
+		expect(() => lay([atom(Number.NaN)])).toThrow(RangeError);
+		expect(() => lay([text('灯', { font: { id: '坏数据', measure: () => Infinity } })])).toThrow(
+			RangeError,
+		);
+		const measureCache = new Map([[`${text('灯').size}/${font.id}`, new Map([['灯', NaN]])]]);
+		expect(() => lay('灯', 10, { measureCache })).toThrow(RangeError);
+		for (const ink of [
+			[0.7, 0.3],
+			[0, NaN],
+			[-Infinity, 0.5],
+		] as const)
+			expect(() => lay([text('灯，', { ink: { '，': ink } })])).toThrow(RangeError);
+		expect(() => lay([text('灯，', { ink: { '，': [-0.05, 0.3] } })])).not.toThrow();
+		expect(lay('灯', new Array(200_000).fill(16)).lines).toHaveLength(1);
+	});
+	it('沿用断行时拒绝不属于这段文字的断点、漏行和无效的补偿', () => {
+		const prepared = prepareParagraph([text('河上的船')]),
+			options = { widths: 20 };
+		const original = planParagraph(prepared, options);
+		for (const keep of [
+			lay('桥', 10),
+			{ ...original, lines: original.lines.slice(0, 1) },
+			{ ...original, lines: [...original.lines, ...original.lines] },
+			{ ...original, lines: original.lines.map((line) => ({ ...line, tracking: NaN })) },
+			{ ...original, lines: original.lines.map((line) => ({ ...line, start: line.end })) },
+			{
+				...original,
+				lines: original.lines.map((line) =>
+					line.break === 'wrap'
+						? { ...line, end: { fragment: 1, offset: line.end.offset - 4 } }
+						: line,
+				),
+			},
+		])
+			expect(() => planParagraph(prepared, options, { keep })).toThrow(RangeError);
+		expect(() => planParagraph(prepared, options, { corrections: [Number.NaN] })).toThrow(
+			RangeError,
+		);
 	});
 	it('空段落、只有空白或图片的段落也有一行', () => {
 		expect(lay([], 10).lines).toHaveLength(1);
@@ -895,6 +1280,79 @@ describe('版式', () => {
 		planParagraph(prepared, { widths: 40 });
 		expect(planParagraph(prepared, { widths: 1000 })).toEqual(wide);
 		expect(measure).toHaveBeenCalledTimes(calls);
+	});
+});
+
+describe('作者给出的术语', () => {
+	const value = '打开文件，新建一个离线地图，再保存。';
+	const terms = Object.freeze(['离线地图', 'New York', '咖啡馆', 'River API', 'café noir']);
+	const mark = (fragments: Fragment[], list: readonly string[] = terms) =>
+		readParagraph(fragments, { terms: list, words: null }).sections[0]!.terms;
+	it('先按原文和字素匹配，原样保留折叠空格和组合音标', () => {
+		const raw = '在New York 和River   API前喝cafe\u0301 noir';
+		const chunks = phrases(raw, { terms, words: null });
+		expect(chunks.join('')).toBe(raw);
+		expect(chunks).toEqual(['在', 'New York ', '和', 'River   API', '前', '喝', 'cafe\u0301 noir']);
+		expect(mark([text('New Yorker / theRiver API / new York')])).toBeUndefined();
+		expect(mark([text('👩‍🌾田地')], ['🌾田'])).toBeUndefined();
+		expect(mark([text('甲乙')], ['', '   ', '甲'])).toBeUndefined();
+	});
+	it('跨越透明样式，但把明写的断点、代码、带边框的元素和原子当成边界', () => {
+		const a = text('离线'),
+			b = text('地图', { size: 11 });
+		expect(mark([a, edge('start'), b, edge('end')])).toEqual([{ start: 0, from: 1, end: 4 }]);
+		for (const content of [
+			[a, { kind: 'opportunity' } as const, b],
+			[a, atom(10), b],
+			[a, edge('start', 1, true), b, edge('end')],
+			[a, { ...b, code: true }],
+			[a, { kind: 'break' } as const, b],
+			[text('离线\u200b地图')],
+			[text('离线\u00ad地图')],
+		])
+			expect(mark(content)).toBeUndefined();
+	});
+	it('相交的词表不重复罚分，也不吞掉重叠部分的短名', () => {
+		const list = ['甲乙丙丁戊', '乙丙', '丁戊己', '乙丙'];
+		const content = [text('甲乙丙丁戊己')];
+		const p = readParagraph(content, { terms: list });
+		expect(Array.from(new Geometry(p.sections[0]!, p).termWidth!.slice(1, 6))).toEqual([
+			50, 20, 50, 30, 30,
+		]);
+		expect(mark(content, list.toReversed())).toEqual(mark(content, list));
+		const empty: string[] = [];
+		expect(mark([text(value)], empty)).toBeUndefined();
+		empty.push('离线地图');
+		expect(mark([text(value)], empty)).toBeDefined();
+	});
+	it('重叠术语按实测宽度取舍，三个大字也可能比四个小字更长', () => {
+		const content = [text('甲', { size: 40 }), text('乙丙丁戊')];
+		const p = readParagraph(content, { terms: ['甲乙丙', '乙丙丁戊'] });
+		expect(Array.from(new Geometry(p.sections[0]!, p).termWidth!.slice(1, 5))).toEqual([
+			60, 40, 40, 40,
+		]);
+		expect(phrases('甲乙丙丁戊', { terms: ['甲乙丙', '乙丙丁戊'], words: null })).toEqual([
+			'甲乙丙丁戊',
+		]);
+	});
+	it('足够宽时能把专名移到下一行，也能单独关闭术语偏好', () => {
+		const plan = lay(value, 95, { words: null, terms }),
+			plain = lay(value, 95, { words: null });
+		expect(rows(plain)[0]).toBe('打开文件，新建一个离');
+		expect(rows(plan)[0]).toBe('打开文件，新建一个');
+		expect(lay(value, 95, { words: null, terms, parameters: { han: { term: 0 } } })).toEqual(plain);
+	});
+	it('同一份准备结果用于窄栏时，长过整行的词不改变代价，不触发超宽', () => {
+		const fragments = [text(value)];
+		const ready = prepareParagraph(fragments, { terms, words: null });
+		for (const widths of [21, 30, 40]) {
+			const plan = planParagraph(ready, { widths });
+			expect(plan).toEqual(lay(fragments, widths, { words: null }));
+			expect(plan.lines.every((l) => !l.overflow)).toBe(true);
+		}
+		expect(planParagraph(ready, { widths: 95 })).toEqual(
+			lay(fragments, 95, { terms, words: null }),
+		);
 	});
 });
 

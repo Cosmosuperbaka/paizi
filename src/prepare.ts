@@ -1,6 +1,6 @@
 /** biome-ignore-all lint/style/noNonNullAssertion: 列下标由同一次切分或已检查的区间给出。 */
 import { visitGraphemes } from './grapheme.ts';
-import { type Metrics, metricsOf } from './metrics.ts';
+import { inkOf, type Metrics, metricsOf } from './metrics.ts';
 import {
 	defaults,
 	type Fragment,
@@ -10,8 +10,9 @@ import {
 } from './model.ts';
 import * as punct from './punctuation.ts';
 import { joined, K, position, Section } from './section.ts';
+import { protect, terms } from './terms.ts';
 import * as western from './western.ts';
-import { hyphenPoints, wordInteriors } from './words.ts';
+import { hyphenPoints, phrasing, wordInteriors } from './words.ts';
 
 const wide =
 	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30ff\uff01-\uff60]/u;
@@ -35,7 +36,8 @@ function classify(s: string, full = false) {
 	if (punct.UNBREAKABLE_PAIR.includes(first)) return K.pair;
 	if (punct.CONNECTOR.includes(first)) return K.connector;
 	if (wide.test(first)) return ideograph.test(first) ? K.han : K.symbol;
-	if (s === '\u00a0') return K.nbsp;
+	// UAX #14 的 GL 类。不换行空格、数字空格、窄不换行空格和不换行连字符。
+	if (/^[\u00a0\u2007\u202f\u2011]$/u.test(s)) return K.nbsp;
 	if (/[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(s)) return K.emoji;
 	return K.word;
 }
@@ -52,7 +54,7 @@ function narrow(a: Section, i: number, m: Metrics) {
 	if (char === '—' || !style || style.code || style.whole) return;
 	const width = m(char, style);
 	if (width < style.size * 0.98) return;
-	const ink = style.ink?.[char],
+	const ink = inkOf(style, char),
 		keep = BEARING * style.size;
 	if (ink)
 		a.blank[i] = [Math.max(0, ink[0] * width - keep), Math.max(0, (1 - ink[1]) * width - keep)];
@@ -185,8 +187,9 @@ function measureWords(a: Section, m: Metrics) {
 				const part = a.text.slice(from, to).join('');
 				text += part;
 				const own = a.full[s] || to === from + 1 ? sum : m(part, font);
-				const share = (own - sum) / (to - from) + (font.tracking ?? 0);
-				for (let j = from; j < to; j++) a.width[j]! += share;
+				const share = (own - sum) / (to - from);
+				// 一个词可以跨好几个节点。字偶仍按整词分摊，字距听各自的样式。
+				for (let j = from; j < to; j++) a.width[j]! += share + (a.style[j]?.tracking ?? 0);
 				const whole = from === s ? own : m(text, font);
 				if (from > s) a.kern[from] = whole - total - own;
 				total = whole;
@@ -242,12 +245,13 @@ function boundaries(a: Section) {
 		const samePair = continuous && lk === K.pair && left === right;
 		let rule = '';
 		if (a.attached[i]) rule = '附前原子';
-		else if (a.style[i]?.nowrap && a.style[i - 1]?.nowrap === a.style[i]!.nowrap) rule = '不换行';
+		else if (a.nowrap[i] && a.nowrap[i - 1] === a.nowrap[i]) rule = '不换行';
 		else if (lk === K.nbsp || rk === K.nbsp) rule = '不换行空格';
 		else if (/[\u2060\ufeff]/u.test(a.control[i]!)) rule = '黏字符';
 		else if (
 			continuous &&
-			((digit.test(left) && (digit.test(right) || western.NUMBER_SUFFIX.includes(right))) ||
+			((digit.test(left) &&
+				(digit.test(right) || currency.test(right) || western.NUMBER_SUFFIX.includes(right))) ||
 				((currency.test(left) ||
 					western.NUMBER_SIGN.includes(left) ||
 					(western.NUMBER_SEPARATOR.includes(left) &&
@@ -271,6 +275,12 @@ function boundaries(a: Section) {
 		else if (samePair && streak % 2 === 1) rule = '成对标点';
 		else if (continuous && lk === K.word && rk === K.word) {
 			if (
+				(a.style[i]?.whole || a.style[i - 1]?.whole) &&
+				ideograph.test(left) &&
+				ideograph.test(right)
+			)
+				rule = '不换行';
+			else if (
 				right === '/' &&
 				((left === ':' && a.text[i + 1] === '/' && joined(a, i + 1)) ||
 					(left === '/' && a.text[i - 2] === ':' && joined(a, i - 1)))
@@ -319,11 +329,18 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 	const offsets = [0],
 		sections: Section[] = [];
 	const measure = metricsOf(options.measureCache ?? new Map());
+	const dictionary = options.terms?.length ? terms(options.terms) : undefined;
 	// 已有内容的祖先占栈底 [0, assigned)，其余开始边仍各自等待首个字素或原有换行。
 	const openEdges: { at: number; width: number; barrier: boolean }[] = [];
 	let assigned = 0;
 	const transparent = [0];
 	for (const f of fragments) {
+		if (f.kind === 'text') {
+			if (!Number.isFinite(f.size) || f.size <= 0) throw new RangeError('字号须为正有限数');
+			if (!Number.isFinite(f.tracking ?? 0) || !Number.isFinite(f.spacing ?? 0))
+				throw new RangeError('字距和词距须为有限数');
+		} else if ('width' in f && (!Number.isFinite(f.width) || (f.kind === 'atom' && f.width < 0)))
+			throw new RangeError('行内宽度须为有限数，整块宽度不能为负');
 		offsets.push(offsets.at(-1)! + (f.kind === 'text' ? f.text.length : 1));
 		transparent.push(transparent.at(-1)! + Number(f.kind === 'edge' && !f.width && !f.barrier));
 	}
@@ -372,6 +389,7 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 		style: TextFragment | undefined,
 		width = 0,
 		attached = false,
+		nowrap = style?.nowrap,
 	) {
 		if (assigned < openEdges.length) assignStarts();
 		a.text.push(text);
@@ -392,6 +410,7 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 		a.control.push(control);
 		a.soft.push(soft);
 		a.attached.push(attached);
+		a.nowrap.push(nowrap);
 		reset();
 	}
 	function finish(limit: number, hard: boolean) {
@@ -405,6 +424,8 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 		boundaries(a);
 		hyphenPoints(a, options.hyphenate);
 		wordInteriors(a, options.words);
+		if (options.words !== null) phrasing(a);
+		if (dictionary) protect(a, dictionary);
 		measureWords(a, measure);
 		sections.push(a);
 		a = new Section();
@@ -499,7 +520,16 @@ export function readParagraph(fragments: readonly Fragment[], options: PrepareOp
 			f = last;
 		} else if (item.kind === 'opportunity') control += '\u200b';
 		else if (item.kind === 'atom')
-			glyph('\ufffc', at, at + 1, K.atom, undefined, item.width, !!item.attachPrevious);
+			glyph(
+				'\ufffc',
+				at,
+				at + 1,
+				K.atom,
+				undefined,
+				item.width,
+				!!item.attachPrevious,
+				item.nowrap,
+			);
 		else if (item.kind === 'break') finish(at + 1, true);
 		else addEdge(item, at);
 	}

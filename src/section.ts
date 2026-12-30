@@ -36,6 +36,8 @@ export class Section {
 	spaceStyle: (TextFragment | undefined)[] = [];
 	control: string[] = [];
 	attached: boolean[] = [];
+	/** 不换行的行内元素可以同时包着文字和图片。 */
+	nowrap: (number | undefined)[] = [];
 	/** 需要字体特性才能变成全宽的弯引号与破折号。 */
 	full: boolean[] = [];
 	/** 西文里的弯引号左右各要收掉多少空白，只有字体画成一个字宽的才有。 */
@@ -44,8 +46,14 @@ export class Section {
 	wordLike: boolean[] = [];
 	/** 字素之前有软连字符。 */
 	soft: boolean[] = [];
+	/** 词里已经写了软连字符，断词表给的其余位置只在仍放不下时启用。 */
+	reserve: boolean[] = [];
 	/** 接缝两边的亲疏：1 在汉语词内，2 后一字附在前一个词上，3 前一字靠在后一个词上。 */
 	inner: number[] = [];
+	/** 断开时留在停顿旁的单字，或孤悬在行尾的英文短词。 */
+	stranded: string[] = [];
+	/** 作者术语占 [start, end)，新覆盖的接缝从 from 开始。同一起点按终点递增记录。 */
+	terms?: { start: number; from: number; end: number }[];
 	/** 词内可断处两侧的字偶距，在这里折行就没有了。 */
 	kern: number[] = [];
 	/** 量宽时的分段：一个词或一个字，供渲染端按实际版面复核。 */

@@ -10,14 +10,16 @@ const font = { id: '', measure: (text: string) => text.length };
  */
 export function phrases(
 	text: string,
-	options: Pick<PrepareOptions, 'words' | 'segmenter'> = {},
+	options: Pick<PrepareOptions, 'words' | 'segmenter' | 'terms'> = {},
 ): string[] {
 	const { sections } = readParagraph([{ kind: 'text', text, size: 1, font }], options);
 	const result: string[] = [];
 	let from = 0;
 	for (const a of sections) {
+		const inside = a.terms && new Uint8Array(a.text.length);
+		if (a.terms) for (const term of a.terms) inside!.fill(1, term.from, term.end);
 		for (let i = 1; i < a.text.length; i++) {
-			if (a.rule[i] !== '' || a.inner[i]) continue;
+			if (a.rule[i] !== '' || a.inner[i] || inside?.[i] || a.stranded[i] === '数值与单位') continue;
 			result.push(text.slice(from, a.cut[i]!));
 			from = a.cut[i]!;
 		}
