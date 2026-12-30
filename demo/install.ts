@@ -22,7 +22,10 @@ export function mountInstall(terms: HTMLInputElement) {
 			source.value === 'unpkg' ? 'https://unpkg.com/' : 'https://cdn.jsdelivr.net/npm/';
 		const tag = document.createElement('script');
 		tag.defer = true;
-		tag.src = local ? `/assets/${file}` : `${prefix}paizi@${PAIZI_VERSION}/dist/${file}`;
+		if (local) tag.src = `/assets/${file}`;
+		else if (source.value === 'github')
+			tag.src = `https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/${PAIZI_VERSION}/${file}`;
+		else tag.src = `${prefix}paizi@${PAIZI_VERSION}/dist/${file}`;
 		const target = scope.value.trim();
 		try {
 			if (target) {

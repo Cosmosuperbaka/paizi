@@ -42,7 +42,7 @@ pnpm ud 语料目录 # 可选，使用 Universal Dependencies 的独立标注
 
 推送到 `main` 和提交拉取请求时，GitHub Actions 会运行完整构建，在 Chromium、Firefox 和 WebKit 核对外链脚本和离线演示。可在当次验证的附件中下载 `paizi-downloads`，保留 14 天。
 
-准备发版时，一起更新 `package.json`、`CHANGELOG.md`、`README.md` 和 `docs/web.md`，检查打好的包和接入示例。按[发布步骤](AGENTS.md#发布)等主分支验证通过，再推送对应标签。标签触发同一套验证，npm 发布成功后，单独的任务取回通过验证的附件，核对文件校验值，上传完成再公开 GitHub Release。若仅上传中断，在 GitHub 上重跑失败的任务即可，已经公开的下载文件不会被覆盖。
+准备发版时，一起更新 `package.json`、`CHANGELOG.md`、`README.md` 和 `docs/web.md`，检查打好的包和接入示例。按[发布步骤](AGENTS.md#发布)等主分支验证通过，再推送对应标签。标签触发同一套验证，通过后分别发布 npm 和网站成品。网站任务取回通过浏览器测试的附件并核对校验值，向 `cdn` 分支追加当前版本的两份脚本和一份样式表，再公开 GitHub Release。若仅某一项中断，修好后在 GitHub 上重跑失败的任务即可，已经公开的文件不会被覆盖。
 
 ### 比较断行效果
 

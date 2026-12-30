@@ -52,7 +52,7 @@
 	"packageManager": "pnpm@10.17.1",
 	"scripts": {
 		"build": "node scripts/build.ts",
-		"build:all": "node scripts/build.ts && node scripts/demo.ts --offline && node scripts/wordpress.ts && node scripts/release.ts",
+		"build:all": "node scripts/pack-check.ts --release && node scripts/demo.ts --offline && node scripts/wordpress.ts && node scripts/release.ts",
 		"demo": "node scripts/demo.ts --serve",
 		"demo:offline": "node scripts/demo.ts --offline",
 		"demo:check": "node scripts/demo.ts --offline && node dev/demo.ts",

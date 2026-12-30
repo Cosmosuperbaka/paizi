@@ -28,6 +28,12 @@ await inBrowsers(args.length ? args : ['chrome', 'firefox', 'webkit'], async (ta
 	const embed = tab.locator('#embed');
 	assert.ok(
 		(await embed.inputValue()).includes(
+			`https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/${version}/paizi.min.js`,
+		),
+	);
+	await tab.locator('#source').selectOption('jsdelivr');
+	assert.ok(
+		(await embed.inputValue()).includes(
 			`https://cdn.jsdelivr.net/npm/paizi@${version}/dist/paizi.min.js`,
 		),
 	);

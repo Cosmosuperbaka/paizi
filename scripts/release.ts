@@ -18,7 +18,7 @@ assert.ok(changes, '当前版本没有发布说明');
 const docs = read('docs/web.md');
 const readme = read('README.md');
 for (const page of [docs, readme]) {
-	for (const match of page.matchAll(/(?:paizi@|releases\/download\/v)([\d.]+)\//gu))
+	for (const match of page.matchAll(/(?:paizi@(?:cdn\/)?|releases\/download\/v)([\d.]+)\//gu))
 		assert.equal(match[1], version, `网站接入示例仍指向 ${match[1]}`);
 }
 const files = [
@@ -27,6 +27,7 @@ const files = [
 	'dist/style.css',
 	'demo/dist/paizi.html',
 	`wordpress/dist/paizi-${version}.zip`,
+	`release/dist/${tag}/paizi-${version}.tgz`,
 ];
 const repo = 'https://github.com/Cosmosuperbaka/paizi';
 mkdirSync(target, { recursive: true });
@@ -38,15 +39,17 @@ const checksums = files.map((file) => {
 	);
 	const data = readFileSync(join(root, file));
 	assert.ok(data.length, `${name} 为空`);
-	writeFileSync(join(target, name), data);
+	if (join(target, name) !== join(root, file)) writeFileSync(join(target, name), data);
 	return `${createHash('sha256').update(data).digest('hex')}  ${name}\n`;
 });
 writeFileSync(join(target, 'SHA256SUMS.txt'), checksums.join(''));
 const notes = [
-	`[网站接入](${repo}/blob/${tag}/docs/web.md) · [npm 安装](https://www.npmjs.com/package/paizi/v/${version}) · [使用手册](${repo}/blob/${tag}/docs/guide.md)`,
+	`[网站接入](${repo}/blob/${tag}/docs/web.md) · [npm 版本](https://www.npmjs.com/package/paizi) · [使用手册](${repo}/blob/${tag}/docs/guide.md)`,
 	'把下面这一行放进网站模板，就能给文章、博客和文档正文排版。',
-	`~~~html\n<script defer src="https://cdn.jsdelivr.net/npm/paizi@${version}/dist/paizi.min.js"></script>\n~~~`,
+	`~~~html\n<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/${version}/paizi.min.js"></script>\n~~~`,
 	`下载 \`paizi.html\` 可离线试排并生成接入代码。WordPress 用户请上传插件压缩包 \`paizi-${version}.zip\`。两个 JS 文件分别是常规版和内置美式英语断词表的版本，均自带样式，选一个即可。`,
+	'组件项目也可以直接安装这次验证过的模块包。',
+	`~~~sh\nnpm install ${repo}/releases/download/${tag}/paizi-${version}.tgz\n~~~`,
 	'## 这个版本的变化',
 	changes,
 ];

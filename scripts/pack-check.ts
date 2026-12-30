@@ -4,7 +4,15 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, execSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -62,9 +70,10 @@ try {
 			'缺少许可或内嵌样式',
 		);
 		assert.equal(script.includes('Gerard D.C. Kuiken'), file !== jsdelivr, '断词表放错版本');
+		const name = file.slice('dist/'.length);
 		assert.ok(
-			readme.includes(`https://cdn.jsdelivr.net/npm/paizi@${version}/${file}`),
-			'首页里的 CDN 地址与版本不符',
+			readme.includes(`https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/${version}/${name}`),
+			'首页里的独立托管地址与版本不符',
 		);
 	}
 	assert.ok(
@@ -139,6 +148,13 @@ if (typeof typesetter.suspend !== 'function') throw new Error('缺少临时交�
 			'hyphenated.ts',
 		);
 	assert.equal(node('use.ts').trim(), '2 4 2');
+	if (process.argv.includes('--release')) {
+		// 上传刚刚解包、导入并运行过的原件，不再打第二份。
+		const dir = join(root, 'release/dist', `v${version}`);
+		mkdirSync(dir, { recursive: true });
+		assert.equal(packed.filename, `paizi-${version}.tgz`);
+		copyFileSync(join(home, packed.filename), join(dir, packed.filename));
+	}
 	console.log(
 		`包没问题：${packed.filename}，${names.length} 个文件，${(packed.size / 1024).toFixed(1)} KB`,
 	);

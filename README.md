@@ -25,13 +25,13 @@
 把这一行放进网站模板的 `<head>`，就能给文章、博客和文档的正文排版。脚本自带样式，沿用网站的字体，正文更新或屏幕转向后会自动重排。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.min.js"></script>
 ```
 
 英文较多，希望长单词能按美式英语规则断开，改用下面这行。两版选一个。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.en-us.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.en-us.min.js"></script>
 ```
 
 - **自定义范围**。脚本默认找 `article`、`main` 和常见正文容器里的段落。给脚本加 `data-paizi=".story p"` 就只排指定区域。要跳过某一块，给它加 `data-paizi-ignore`。
@@ -96,6 +96,14 @@
 - **跟着页面变。** 换宽、改字、增删段落、字体到齐、图片载入，都会自己重排。
 
 ## npm 与组件项目
+
+直接安装本次经过验证的 0.2.0 模块包。
+
+```sh
+npm install https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz
+```
+
+也可以从 npm 注册表安装，实际版本以 [npm 版本列表](https://www.npmjs.com/package/paizi?activeTab=versions)为准。两种安装方式选一个。
 
 ```sh
 npm install paizi
@@ -170,7 +178,7 @@ pnpm latex       # 可选，用 LuaLaTeX 和 microtype 实排英文样文，需�
 pnpm ud 语料目录 # 可选，用独立的词界和依存标注复核，下载方法见研究与对照
 ```
 
-推送主分支和提交拉取请求都会自动构建全部成品，通过浏览器测试后可在验证任务的 `paizi-downloads` 下载。发布标签经验证、npm 发布成功后，同一批文件会自动出现在[版本下载页](https://github.com/Cosmosuperbaka/paizi/releases)。
+推送主分支和提交拉取请求都会自动构建全部成品，通过浏览器测试后可在验证任务的 `paizi-downloads` 下载。版本标签通过验证后，静态脚本与[版本下载页](https://github.com/Cosmosuperbaka/paizi/releases)独立于 npm 发包。上面的网页地址从 `cdn` 分支按版本读取，升级时只需替换版本号。
 
 想动手改，先看[参与贡献](https://github.com/Cosmosuperbaka/paizi/blob/main/CONTRIBUTING.md)。排得不好看也算问题，[贴一段文字过来](https://github.com/Cosmosuperbaka/paizi/issues/new?template=bug_report.yml)就行。
 

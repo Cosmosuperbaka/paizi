@@ -12,7 +12,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>河岸</title>
-<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.min.js"></script>
 <article style="max-width: 26em; margin: 3em auto; font: 18px/1.8 serif">
   <p>傍晚的风从江面吹来，带着一点凉意。我们沿着河堤慢慢走回去，桥上已经亮起了第一盏灯。</p>
   <p data-paizi-ignore>摄影、题注和其他想保持原样的文字可以跳过。</p>
@@ -30,7 +30,7 @@
 两版选一个。需要自动断开英文长词时，用这一行替换常规版。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.en-us.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.en-us.min.js"></script>
 ```
 
 也可以下载[单文件演示](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi.html)，在本地打开，展开「把排字用在你的网站」。选好脚本来源、正文范围和是否需要英文断词，就能复制接入代码。离线演示本身无需联网。
@@ -50,7 +50,7 @@
 
 ```html
 <script defer
-  src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.min.js"
+  src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.min.js"
   data-paizi=".story p, .notes p"
   data-paizi-terms="离线地图、River API、SQLite"></script>
 ```
@@ -74,7 +74,13 @@
 <script defer src="/assets/paizi.min.js"></script>
 ```
 
-用 UNPKG 时把整行换成下面这行。线上建议固定版本，升级时先在自己的版心和字体下核对效果，再一起更新脚本和外置样式的版本。
+上面的链接由 jsDelivr 读取仓库的 `cdn` 分支，每个版本有独立目录。脚本和样式按版本保存，不依赖 npm。还可以直接引用同目录的 [style.css](https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/style.css)。
+
+如果在 [npm 的版本列表](https://www.npmjs.com/package/paizi?activeTab=versions)中已能看到对应版本，也可改用 npm 分发的 jsDelivr 或 UNPKG 地址。只选一个来源，避免引入两次。升级时先在自己的版心和字体下核对效果，再一起更新脚本和外置样式的版本。
+
+```html
+<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.min.js"></script>
+```
 
 ```html
 <script defer src="https://unpkg.com/paizi@0.2.0/dist/paizi.min.js"></script>
@@ -88,6 +94,12 @@
 ```
 
 ## 单页应用
+
+在 npm、pnpm 或其他打包工具管理的项目中，可以直接安装[当前版本的模块包](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz)，再按[模块手册](guide.md)导入样式和排版器。用这个方式时无需再加载独立脚本。
+
+```sh
+npm install https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz
+```
 
 普通的动态文章和无限滚动可以直接用默认设置。脚本跟踪新增、移除和修改的段落，移到跟踪范围外的正文会还原。框架要水合或反复重建同一棵 DOM 时，先用手动模式。
 

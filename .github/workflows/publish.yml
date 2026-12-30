@@ -60,20 +60,34 @@ jobs:
       - run: npm publish
 
   release:
-    name: 发布下载文件
-    needs: publish
+    name: 托管网页脚本并发布下载文件
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # 仅此任务可写发布页，不执行项目脚本，也不申请 npm 的身份凭据。
+    # 静态托管与 npm 分开授权。直接使用通过浏览器核对的文件，不重新构建。
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/cdn.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
       - name: 取回本次验证通过的原件
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: paizi-downloads
           path: downloads
-      - name: 校验文件并发布到 GitHub Releases
+      - name: 校验文件并托管到 cdn 分支
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd "downloads/$GITHUB_REF_NAME" && sha256sum --check --strict SHA256SUMS.txt)
+          node scripts/cdn.ts
+      - name: 发布到 GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -81,9 +95,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "downloads/$GITHUB_REF_NAME"
-          sha256sum --check --strict SHA256SUMS.txt
           version="${GITHUB_REF_NAME#v}"
-          files=(paizi.min.js paizi.en-us.min.js style.css paizi.html "paizi-$version.zip" SHA256SUMS.txt)
+          files=(paizi.min.js paizi.en-us.min.js style.css paizi.html "paizi-$version.zip" "paizi-$version.tgz" SHA256SUMS.txt)
           for file in "${files[@]}" release.md; do test -s "$file"; done
           if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)"; then
             # 网络中断时可以重跑草稿的上传，已经公开的成品不再覆盖。
