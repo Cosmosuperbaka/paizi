@@ -48,8 +48,9 @@ const notes = [
 	'把下面这一行放进网站模板，就能给文章、博客和文档正文排版。',
 	`~~~html\n<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/${version}/paizi.min.js"></script>\n~~~`,
 	`下载 \`paizi.html\` 可离线试排并生成接入代码。WordPress 用户请上传插件压缩包 \`paizi-${version}.zip\`。两个 JS 文件分别是常规版和内置美式英语断词表的版本，均自带样式，选一个即可。`,
-	'组件项目也可以直接安装这次验证过的模块包。',
-	`~~~sh\nnpm install ${repo}/releases/download/${tag}/paizi-${version}.tgz\n~~~`,
+	'组件项目可以从 npm 注册表安装对应版本。',
+	`~~~sh\nnpm install paizi@${version}\n~~~`,
+	`离线安装时，先下载 [paizi-${version}.tgz](${repo}/releases/download/${tag}/paizi-${version}.tgz) 到项目目录，再运行 \`npm install ./paizi-${version}.tgz\`。`,
 	'## 这个版本的变化',
 	changes,
 ];

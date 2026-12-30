@@ -95,11 +95,13 @@
 
 ## 单页应用
 
-在 npm、pnpm 或其他打包工具管理的项目中，可以直接安装[当前版本的模块包](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz)，再按[模块手册](guide.md)导入样式和排版器。用这个方式时无需再加载独立脚本。
+在使用 npm、pnpm 或其他包管理器的项目中，推荐安装模块，再按[模块手册](guide.md)导入样式和排版器。用这个方式时无需再加载独立脚本。
 
 ```sh
-npm install https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz
+npm install paizi
 ```
+
+也可以先下载[当前版本的模块包](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz)，放在项目目录里，运行 `npm install ./paizi-0.2.0.tgz`。遇到 `EALLOWREMOTE` 时也可使用这种方法，无需修改 npm 的安全设置。
 
 普通的动态文章和无限滚动可以直接用默认设置。脚本跟踪新增、移除和修改的段落，移到跟踪范围外的正文会还原。框架要水合或反复重建同一棵 DOM 时，先用手动模式。
 

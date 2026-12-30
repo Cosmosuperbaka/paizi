@@ -97,17 +97,11 @@
 
 ## npm 与组件项目
 
-直接安装本次经过验证的 0.2.0 模块包。
-
-```sh
-npm install https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz
-```
-
-也可以从 npm 注册表安装，实际版本以 [npm 版本列表](https://www.npmjs.com/package/paizi?activeTab=versions)为准。两种安装方式选一个。
-
 ```sh
 npm install paizi
 ```
+
+需要离线安装时，下载 [paizi-0.2.0.tgz](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz)，放到项目目录，改用 `npm install ./paizi-0.2.0.tgz`。两种安装方式选一个。
 
 ```js
 import 'paizi/style.css';

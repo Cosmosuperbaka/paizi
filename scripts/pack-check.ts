@@ -62,6 +62,9 @@ try {
 	assert.equal(jsdelivr, 'dist/paizi.min.js');
 	assert.equal(unpkg, jsdelivr);
 	const readme = readFileSync(join(target, 'README.md'), 'utf8');
+	assert.match(readme, /^npm install paizi$/mu, '首页缺少注册表安装命令');
+	assert.doesNotMatch(readme, /^npm install https?:/mu, 'npm 12 默认不允许从远程地址安装压缩包');
+	assert.ok(readme.includes(`npm install ./${packed.filename}`), '本地安装命令与包名不符');
 	for (const file of [jsdelivr, 'dist/paizi.en-us.min.js']) {
 		const script = readFileSync(join(target, file), 'utf8');
 		assert.ok(script.startsWith(`/*! paizi ${version}\n`), '静态脚本版本不符');
