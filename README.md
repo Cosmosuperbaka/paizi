@@ -6,17 +6,38 @@
   <a href="https://www.npmjs.com/package/paizi"><img src="https://img.shields.io/npm/v/paizi?style=flat-square&label=npm&color=b03018&labelColor=1b1a17" alt="npm 上的版本"></a>
   <a href="https://github.com/Cosmosuperbaka/paizi/actions/workflows/verify.yml"><img src="https://img.shields.io/github/actions/workflow/status/Cosmosuperbaka/paizi/verify.yml?branch=main&style=flat-square&label=%E9%AA%8C%E8%AF%81&labelColor=1b1a17" alt="自动验证"></a>
   <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BE%9D%E8%B5%96-0-b03018?style=flat-square&labelColor=1b1a17" alt="没有运行时依赖">
-  <img src="https://img.shields.io/badge/gzip-27_KB-b03018?style=flat-square&labelColor=1b1a17" alt="压缩后 27 KB">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-b03018?style=flat-square&labelColor=1b1a17" alt="MIT 许可"></a>
+  <img src="https://img.shields.io/badge/gzip-35_KiB-b03018?style=flat-square&labelColor=1b1a17" alt="页面入口压缩后约 35 KiB">
+  <a href="https://github.com/Cosmosuperbaka/paizi/blob/main/LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-b03018?style=flat-square&labelColor=1b1a17" alt="MIT 许可"></a>
 </p>
 
 <p align="center">
-  <a href="docs/guide.md">使用手册</a> ·
-  <a href="docs/principles.md">它是怎么排的</a> ·
-  <a href="CHANGELOG.md">更新日志</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a> ·
+  <a href="https://github.com/Cosmosuperbaka/paizi/blob/main/docs/web.md">网站接入</a> ·
+  <a href="https://github.com/Cosmosuperbaka/paizi/blob/main/docs/guide.md">使用手册</a> ·
+  <a href="https://github.com/Cosmosuperbaka/paizi/blob/main/docs/principles.md">它是怎么排的</a> ·
+  <a href="https://github.com/Cosmosuperbaka/paizi/blob/main/docs/advances.md">研究与对照</a> ·
+  <a href="https://github.com/Cosmosuperbaka/paizi/blob/main/CHANGELOG.md">更新日志</a> ·
+  <a href="https://github.com/Cosmosuperbaka/paizi/blob/main/CONTRIBUTING.md">参与贡献</a> ·
   <a href="#english">English</a>
 </p>
+
+## 一行接入
+
+把这一行放进网站模板的 `<head>`，就能给文章、博客和文档的正文排版。脚本自带样式，沿用网站的字体，正文更新或屏幕转向后会自动重排。
+
+```html
+<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.min.js"></script>
+```
+
+英文较多，希望长单词能按美式英语规则断开，改用下面这行。两版选一个。
+
+```html
+<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.en-us.min.js"></script>
+```
+
+- **自定义范围**。脚本默认找 `article`、`main` 和常见正文容器里的段落。给脚本加 `data-paizi=".story p"` 就只排指定区域。要跳过某一块，给它加 `data-paizi-ignore`。
+- **想先试一试**。下载[离线演示](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi.html)，打开后可以改文字、拖栏宽、盲选排法。展开「把排字用在你的网站」，就能生成自己的接入代码。
+- **使用 WordPress**。下载[插件 ZIP](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.zip)，在后台上传并启用。插件自带脚本，免改主题。
+- **其他接法**。见[自托管、UNPKG、静态博客、文档站和单页应用](https://github.com/Cosmosuperbaka/paizi/blob/main/docs/web.md)，或直接用 [npm 模块](#npm-与组件项目)。
 
 ## 同一段文字，两种排法
 
@@ -24,16 +45,19 @@
 
 红线是每一行多摊进去的空，空心的是收紧了一点。浏览器默认一行一行往下折，放不下就换行，剩多少空都摊在这一行里；排字把整段放在一起比较，让每一行都不太松、也不太挤。
 
-拿鲁迅、朱自清的六篇文章和两本英文书的选段，都设成两端对齐，各排一遍：
+用鲁迅、朱自清六篇文章的 113 段正文和两本英文书的 92 段选文，指定 18 px 的思源宋体子集，缺字时由系统回退。首行缩进两个字，两端对齐。下表是一次实测。
 
-|                                            | 浏览器默认 | 浏览器自带的优化 | 排字 |
-| ------------------------------------------ | ---------- | ---------------- | ---- |
-| 中文一行 40 字，行尾把词拆开的行           | 35%        | 36%              | 4%   |
-| 中文一行 21 字，行尾把词拆开的行           | 37%        | 36%              | 16%  |
-| 中文一行 21 字，末行只剩一个字的段落       | 14%        | 0                | 0    |
-| 英文一行十来个词，词距比平常宽一半以上的行 | 49%        | 39%              | 4%   |
+|                                          | 浏览器默认 | 浏览器自带的优化 | 排字  |
+| ---------------------------------------- | ---------- | ---------------- | ----- |
+| 中文 40 字宽，行尾把词拆开的行           | 34.6%      | 34.9%            | 3.6%  |
+| 中文 21 字宽，行尾把词拆开的行           | 36.1%      | 36.5%            | 10.0% |
+| 中文 21 字宽，换行与停顿之间落单一字的行 | 32.3%      | 31.0%            | 9.2%  |
+| 中文 21 字宽，末行不足两个字的段落       | 10.6%      | 0                | 0     |
+| 英文 31 em，行均词距超过平常 1.5 倍的行  | 49.1%      | 39.4%            | 1.6%  |
 
-自带的优化，中文是 Chrome 的 `text-wrap: pretty`，英文是 Firefox 的 `hyphens: auto`。排字另外让字母之间分担了一点，每处不超过字号的百分之一，没有算在词距里；只动词距时是 15%。哪里算一个词，由 jieba 事先标好，不用排字自己的判断。
+中文用 Chrome，英文用 Firefox。自带优化同时打开 `text-wrap: pretty`、`hyphens: auto`、中西间距和标点裁白，各浏览器只应用自己支持的部分。中文词界由 jieba 事先标好。英文把空格两侧的字距也算进词距。排字默认允许字距放宽到 0.022 em、收紧到 −0.018 em。关掉字距调整时，上表最后一个数为 17.9%。
+
+同一组英文里，含标点在内仍有 3.1% 的行均词距不足平常的四分之三。只量两侧都是字母或数字的空格，这个比例为 0.0%。断点不动，只打开错缝处理，连续三行重合至少 0.1 em 的空白从 66 处降到 17 处。计数方法、其他开源实现、真实 LuaLaTeX 和未参与调参的中文样本见[研究与对照](https://github.com/Cosmosuperbaka/paizi/blob/main/docs/advances.md)。
 
 克隆下来，`pnpm install` 之后运行 `pnpm versus chrome firefox` 就能重跑，Firefox 要先用 `pnpm exec playwright install firefox` 装上。
 
@@ -43,7 +67,7 @@
   <tr>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/marks-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/marks-light.svg" alt="每个标点占一格，与收掉半格之后的对照"></picture>
-      <p><b>标点不多占地方</b><br>相邻的标点、行首的括号、行尾的句号，空着的半格都收掉。</p>
+      <p><b>标点不多占地方</b><br>相邻的标点、行首的括号、行尾的句号，照着笔画的位置收掉多余的空白。</p>
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/gap-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/gap-light.svg" alt="中文与西文之间留出五分之一个字宽"></picture>
@@ -53,7 +77,7 @@
   <tr>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/words-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/words-light.svg" alt="浏览器把出来、回去、橘猫三个词拆在两行，排字一个都没有拆"></picture>
-      <p><b>词尽量不拆开</b><br>先挑词与词之间断，也少让「的」「了」落在行首；末行不剩孤零零一个字。</p>
+      <p><b>词尽量不拆开</b><br>先挑词与词之间断，也少让「的」「了」落在行首，尽量不在停顿旁或末行留下孤零零一个字。</p>
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/latin-dark.svg"><img src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@main/docs/images/latin-light.svg" alt="浏览器排的英文词距忽大忽小，排字断开一个长词，词距均匀"></picture>
@@ -63,13 +87,15 @@
 </table>
 
 - **中文和西文分开对待。** 中文怕连着几行都松，西文怕相邻两行一松一紧，各按各的来。用中文字体排英文，引号两边也不会空出一大块。
-- **照着人怎么读来断。** 一个词拆在两行，读起来会顿一下，所以宁可让字间略宽一点，也尽量不拆；行尾更愿意落在标点上。[为什么这么排](docs/principles.md#照着人读的样子)
-- **顺不顺眼你说了算。** 演示页里可以盲选：同一段话的两种排法，不说各是怎么排的，挑十来次，得出更合你眼光的一份参数。
+- **照着人怎么读来断。** 中文词跨行可能增加读者在这个词上停留的时间。排字愿意把字间略微放宽，尽量在词与词之间、标点之后换行。[为什么这么排](https://github.com/Cosmosuperbaka/paizi/blob/main/docs/principles.md#照着人读的样子)
+- **给专名留位置。** 传入 `terms: ['离线地图', 'River API']`，让产品名、地点和术语尽量留在一行。排不下时会让步，不会强撑版心。
+- **错开英文里的白缝。** 同一处空白连过三行时，优先照顾整段的疏密，允许同一行里的空格略有宽窄。每处最多调整 0.032 em。断点、行宽和字距都不变。演示页选「英文」，勾选「标出白缝」就能对照。
+- **顺不顺眼你说了算。** 演示页里可以盲选。中文和混排会试出一份更合你眼光的参数。英文另有八次对照，只改词距，不提示哪边调过白缝。
 - **写进页面以后再量一遍。** 缩放、字体或别的样式让宽度有出入时，按实际的右边缘校正。差得太远、校不回来的段落，原样还给浏览器。
 - **不动原文。** 选中、复制、页内查找都还是原来的文字，停用以后页面逐字节还原。
 - **跟着页面变。** 换宽、改字、增删段落、字体到齐、图片载入，都会自己重排。
 
-## 用起来
+## npm 与组件项目
 
 ```sh
 npm install paizi
@@ -103,7 +129,7 @@ createTypesetter({ hyphenate }).watch(document.body, 'article p, article li');
 - **画到画布、SVG 或 PDF 里，不碰页面**：`import { typeset } from 'paizi'`
 - **看一段文字为什么这么断，或为什么没接管**：`typesetter.inspect(element)`
 
-全部选项、和 React 或 Vue 一起用、字体要注意什么、哪些段落不接管，都写在[使用手册](docs/guide.md)里。
+全部选项、和 React 或 Vue 一起用、字体要注意什么、哪些段落不接管，都写在[使用手册](https://github.com/Cosmosuperbaka/paizi/blob/main/docs/guide.md)里。
 
 ## 浏览器与体积
 
@@ -115,11 +141,13 @@ createTypesetter({ hyphenate }).watch(document.body, 'article p, article li');
 
 | 入口                  | 内容               | gzip 之后 |
 | --------------------- | ------------------ | --------- |
-| `paizi/dom`           | 接管页面，含算法   | 约 27 KB  |
-| `paizi`               | 只有算法           | 约 16 KB  |
-| `paizi/hyphens/en-us` | 英文断词表，可不要 | 约 17 KB  |
+| `paizi.min.js`        | 网页脚本，内置样式 | 约 37 KiB |
+| `paizi.en-us.min.js`  | 另带美式英语断词表 | 约 55 KiB |
+| `paizi/dom`           | 接管页面，含算法   | 约 35 KiB |
+| `paizi`               | 只有算法           | 约 23 KiB |
+| `paizi/hyphens/en-us` | 英文断词表，可不要 | 约 17 KiB |
 
-一段 150 字的中文，跑热以后从切分到定好每一行不到 1 毫秒，量字宽和写进页面另算。
+在本机 Node 26 用预先量好的字宽表测试，150 字符中文样段在 576 px 栏宽下，预热后准备和规划的中位数合计不到 1 毫秒。页面测量、写回和校正另算。可运行 `node dev/bench.ts` 复测。
 
 ## 开发
 
@@ -128,12 +156,23 @@ createTypesetter({ hyphenate }).watch(document.body, 'article p, article li');
 ```sh
 pnpm install
 pnpm demo        # 演示页：换样文、拖版心、直接改字，还能盲选出合眼光的参数
+pnpm demo:offline # 生成 demo/dist/paizi.html，带字体和脚本，可以直接打开
+pnpm demo:check   # 断网核对演示页的字体、换行与窄屏显示
+pnpm build        # 生成 dist 里的模块、类型、样式和两份单文件脚本
+pnpm build:all    # 一次构建全部成品、下载文件校验清单和发布说明
+pnpm browser:check # 三家浏览器核对外链脚本、动态正文与停止还原
+pnpm wordpress    # 生成可直接上传的 WordPress 插件 ZIP
 pnpm verify      # 静态检查、类型、测试，再按使用者的样子检查打好的包
 pnpm browsers    # 在真实浏览器里核对，要先装 Playwright 的 Firefox 与 WebKit
 pnpm versus      # 和浏览器自带的排法比，看拆开的词和松的行各有多少
+pnpm quality     # 固定字宽，分篇看词界、停顿和间距，也看关掉短语偏好的结果
+pnpm latex       # 可选，用 LuaLaTeX 和 microtype 实排英文样文，需要 TeX Live
+pnpm ud 语料目录 # 可选，用独立的词界和依存标注复核，下载方法见研究与对照
 ```
 
-想动手改，先看[参与贡献](CONTRIBUTING.md)。排得不好看也算问题，[贴一段文字过来](https://github.com/Cosmosuperbaka/paizi/issues/new?template=bug_report.yml)就行。
+推送主分支和提交拉取请求都会自动构建全部成品，通过浏览器测试后可在验证任务的 `paizi-downloads` 下载。发布标签经验证、npm 发布成功后，同一批文件会自动出现在[版本下载页](https://github.com/Cosmosuperbaka/paizi/releases)。
+
+想动手改，先看[参与贡献](https://github.com/Cosmosuperbaka/paizi/blob/main/CONTRIBUTING.md)。排得不好看也算问题，[贴一段文字过来](https://github.com/Cosmosuperbaka/paizi/issues/new?template=bug_report.yml)就行。
 
 ## English
 
@@ -141,4 +180,4 @@ pnpm versus      # 和浏览器自带的排法比，看拆开的词和松的行�
 
 ## 许可
 
-[MIT](LICENSE)。英文断词模式来自 hyph-utf8，沿用它自己的版权声明；测试与配图用的字体是思源宋体、Fraunces 与 Courier Prime，按 OFL 授权，不随包发布。
+[MIT](https://github.com/Cosmosuperbaka/paizi/blob/main/LICENSE)。英文断词模式来自 hyph-utf8，沿用它自己的版权声明。测试与配图用的字体是思源宋体、Fraunces 与 Courier Prime，按 OFL 授权，离线演示内附字体许可，npm 包不带字体。

@@ -1,7 +1,7 @@
 {
 	"name": "paizi",
-	"version": "0.1.1",
-	"description": "网页上的中西文段落排版：整段一起断行，标点挤压、避头尾、中西间距、西文断词，写进页面以后再按实际版面校正",
+	"version": "0.2.0",
+	"description": "网页中西文排版，整段断行、术语连排、标点挤压、英文断词和白缝优化。支持浏览器单文件、npm 模块和 WordPress 插件。",
 	"keywords": [
 		"typesetting",
 		"typography",
@@ -12,6 +12,8 @@
 		"line-breaking",
 		"kinsoku",
 		"hyphenation",
+		"wordpress",
+		"microtypography",
 		"排版",
 		"断行",
 		"两端对齐",
@@ -27,8 +29,11 @@
 	},
 	"bugs": "https://github.com/Cosmosuperbaka/paizi/issues",
 	"type": "module",
+	"jsdelivr": "dist/paizi.min.js",
+	"unpkg": "dist/paizi.min.js",
 	"sideEffects": [
-		"*.css"
+		"*.css",
+		"./dist/paizi*.min.js"
 	],
 	"exports": {
 		".": "./dist/index.js",
@@ -47,12 +52,20 @@
 	"packageManager": "pnpm@10.17.1",
 	"scripts": {
 		"build": "node scripts/build.ts",
+		"build:all": "node scripts/build.ts && node scripts/demo.ts --offline && node scripts/wordpress.ts && node scripts/release.ts",
 		"demo": "node scripts/demo.ts --serve",
+		"demo:offline": "node scripts/demo.ts --offline",
+		"demo:check": "node scripts/demo.ts --offline && node dev/demo.ts",
+		"browser:check": "node scripts/build.ts && node dev/browser.ts",
+		"wordpress": "node scripts/build.ts && node scripts/wordpress.ts",
 		"lint": "biome check --error-on-warnings .",
 		"typecheck": "tsc -p tsconfig.json && tsc -p dev/tsconfig.json",
 		"test": "vitest run",
 		"browsers": "node dev/fallback.ts chrome chrome@1.25 firefox webkit --widths=疏 --fuzz=60 && node dev/scenes.ts",
 		"versus": "node dev/versus.ts",
+		"quality": "node dev/quality.ts",
+		"ud": "node dev/ud.ts",
+		"latex": "node dev/latex.ts",
 		"pack:check": "node scripts/pack-check.ts",
 		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm pack:check",
 		"prepack": "node scripts/build.ts"

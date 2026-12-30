@@ -3,7 +3,7 @@
  * 首页的示例也一起过，再在 Node 里实际跑一段。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,14 +14,23 @@ const node = (...args: string[]) =>
 	execFileSync(process.execPath, args, { cwd: home, encoding: 'utf8' });
 try {
 	node(join(root, 'scripts/build.ts'));
+	// pnpm 启动脚本时带进来的配置，npm 不认识。只在打包的子进程里去掉这两项。
+	const env: NodeJS.ProcessEnv = { ...process.env, PAIZI_PACK: home };
+	for (const name of Object.keys(env))
+		if (/^npm_config_(?:verify_deps_before_run|[@_]jsr[:_]registry)$/iu.test(name))
+			delete env[name];
+	const pack = { cwd: root, encoding: 'utf8', env } as const;
 	// 各版 npm 给的外层不一样，有的是数组，有的按包名分。
 	const [packed] = Object.values<{ filename: string; size: number; files: { path: string }[] }>(
 		JSON.parse(
-			execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', home], {
-				cwd: root,
-				encoding: 'utf8',
-				shell: process.platform === 'win32',
-			}),
+			// Windows 的 npm.cmd 需要命令解释器。只执行固定命令，单独传入可能含空格的目录。
+			process.platform === 'win32'
+				? execSync('npm pack --json --ignore-scripts --pack-destination "%PAIZI_PACK%"', pack)
+				: execFileSync(
+						'npm',
+						['pack', '--json', '--ignore-scripts', '--pack-destination', home],
+						pack,
+					),
 		),
 	);
 	assert(packed, 'npm pack 没有给出结果');
@@ -34,7 +43,34 @@ try {
 			cwd: home,
 		},
 	);
-	const { exports: entries } = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'));
+	const {
+		exports: entries,
+		version,
+		jsdelivr,
+		unpkg,
+		dependencies,
+	} = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'));
+	assert.deepEqual(Object.keys(dependencies ?? {}), [], '不应引入运行时依赖');
+	assert.equal(jsdelivr, 'dist/paizi.min.js');
+	assert.equal(unpkg, jsdelivr);
+	const readme = readFileSync(join(target, 'README.md'), 'utf8');
+	for (const file of [jsdelivr, 'dist/paizi.en-us.min.js']) {
+		const script = readFileSync(join(target, file), 'utf8');
+		assert.ok(script.startsWith(`/*! paizi ${version}\n`), '静态脚本版本不符');
+		assert.ok(
+			script.includes('Copyright (c)') && script.includes('.pz-break'),
+			'缺少许可或内嵌样式',
+		);
+		assert.equal(script.includes('Gerard D.C. Kuiken'), file !== jsdelivr, '断词表放错版本');
+		assert.ok(
+			readme.includes(`https://cdn.jsdelivr.net/npm/paizi@${version}/${file}`),
+			'首页里的 CDN 地址与版本不符',
+		);
+	}
+	assert.ok(
+		readFileSync(join(target, 'CHANGELOG.md'), 'utf8').includes(`## ${version}（`),
+		'更新日志缺少当前版本',
+	);
 	for (const path of Object.values<string | Record<string, string>>(entries).flatMap((entry) =>
 		typeof entry === 'string' ? entry : Object.values(entry),
 	))
@@ -62,16 +98,20 @@ import { PAUSE } from 'paizi/punctuation';
 const font = { id: '等宽', measure: (text: string, size: number) => [...text].length * size };
 const plan: Plan = typeset([{ kind: 'text', text: '傍晚的风从江面上吹过来，带着潮气。', size: 10, font }], {
 	widths: 80,
+	starts: [10, 0],
+	parameters: { han: { stranded: 0.18, looseCap: 0.8, term: 1 }, latin: { riverShift: 0, tightTracking: 0.015 } },
+	terms: ['傍晚的风'],
 	hyphenate: createHyphenator(enUS),
 });
 console.log(plan.lines.length, PAUSE.length, explain(plan).split('\\n').length);
 // 服务端渲染时，模块会先在没有页面的地方跑一遍。
-export const typesetter: Typesetter = createTypesetter({ mode: 'justify' });
+export const typesetter: Typesetter = createTypesetter({ mode: 'justify', words: null, terms: ['River API'] });
+if (typeof typesetter.suspend !== 'function') throw new Error('缺少临时交回方法');
 `,
 	);
 	// 首页的示例要能照抄：头一段单独用，第二段是拿来换掉它最后一行的。
 	const [basic, hyphenated] = Array.from(
-		readFileSync(join(target, 'README.md'), 'utf8').matchAll(/^```js\n(.+?)^```$/gmsu),
+		readme.matchAll(/^```js\n(.+?)^```$/gmsu),
 		([, code]) => code,
 	);
 	assert(basic && hyphenated, '首页里没有找到示例代码');

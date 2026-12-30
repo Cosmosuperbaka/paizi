@@ -13,6 +13,7 @@
 | `dev`           | 真实浏览器里的核对、和浏览器自带排法的对比、耗时与体积                                                    |
 | `demo`          | 演示页                                                                                                    |
 | `scripts`       | 构建、演示页与成品检查                                                                                    |
+| `wordpress`     | WordPress 插件模板，打包时自动写入当前版本和本站脚本                                                      |
 | `docs`          | 使用手册、原理与 README 的配图。配图分日夜两版，文字都已转成轮廓                                          |
 
 ## 红线
@@ -40,15 +41,17 @@
 ## 验证
 
 - `pnpm verify`：静态检查、类型、测试、成品检查。
+- 动了外链脚本、演示或下载文件，再跑 `pnpm build:all`、`pnpm browser:check` 和 `pnpm demo:check`。全套下载文件在 `release/dist/v<版本号>/`。
 - 动了 `src/dom` 或参数，再跑 `pnpm browsers`：三家浏览器都要没有压字、没有不齐，还原一致；没接管的段落只能是旁边窄得放不下的那几种。
 - 判断断法好不好，用 `explain(plan)` 看每行的代价，用演示页看样子；改参数前后各跑一遍 `pnpm versus`，看拆开的词和松的行多了还是少了。
 
 ## 发布
 
-1. 改 `package.json` 的版本号，在 `CHANGELOG.md` 结算上次以来全部看得见的变化。
+1. 改 `package.json` 的版本号，更新 `README.md` 和 `docs/web.md` 的固定版本链接，在 `CHANGELOG.md` 结算上次以来全部看得见的变化。
 2. 在打好的包上看过再往下走：发出去的版本改不了，npm 页面上的首页说明也一样。
 3. 推送到 `main`，等 GitHub 上的验证通过。那里是 Linux，有些毛病只在那里露出来。
 4. 给那次提交打上 `v<版本号>` 标签并推送。`.github/workflows/publish.yml` 会把验证再跑一遍，过了才发到 npm。
+5. 等工作流把同一批验证过的附件上传到 GitHub Releases，核对 npm、CDN 和版本下载页。仅上传附件失败时重跑失败的任务，保留已发布的版本和标签。
 
 不在本机 `npm publish`。没发成就先修好，再把标签删掉、打到新的提交上；已经发出去的版本号不能重用。
 
