@@ -1,4 +1,4 @@
-import type { ParameterOverrides } from '../src/index.ts';
+import type { ParameterOverrides, Plan } from '../src/index.ts';
 
 /** 读者口味不一的一处，默认的两边各有一种偏法。 */
 export interface Trait {
@@ -72,6 +72,48 @@ export function shuffle<T>(source: readonly T[], random: () => number = Math.ran
 	return list;
 }
 
+/** 英文短文只有一个文本片段。断点或字距变了，或者两边完全一样，都不能用来问词距偏好。 */
+export function spacingOnly(a: Plan | undefined, b: Plan | undefined) {
+	if (!a || !b || a.lines.length !== b.lines.length) return false;
+	let different = false;
+	for (const [i, line] of a.lines.entries()) {
+		const other = b.lines[i];
+		if (
+			!other ||
+			line.end.offset !== other.end.offset ||
+			line.tracking !== other.tracking ||
+			line.available !== other.available ||
+			line.used !== other.used ||
+			line.hyphen?.outdent !== other.hyphen?.outdent
+		)
+			return false;
+		if (
+			line.runs.length !== other.runs.length ||
+			line.runs.some((run, j) => run.word !== other.runs[j]?.word)
+		)
+			different = true;
+	}
+	return different;
+}
+
+/** 甲乙各有四次关闭错缝。差不多单列，排版失效的题目不计票。 */
+export class SpacingTrial {
+	readonly order = shuffle([true, false, true, false, true, false, true, false]);
+	even = 0;
+	shifted = 0;
+	same = 0;
+	get asked() {
+		return this.even + this.shifted + this.same;
+	}
+	answer(which: 0 | 1 | undefined) {
+		const firstEven = this.order[this.asked];
+		if (firstEven === undefined) return;
+		if (which === undefined) this.same++;
+		else if ((which === 0) === firstEven) this.even++;
+		else this.shifted++;
+	}
+}
+
 /**
  * 每一处先拿两种偏法各和默认比一次。只有一边赢过默认，才换一段再问，两次都选它才算数。
  * 处数一多，随手乱点也总有一处能碰上，所以最后把得出的几处合成一套，再和默认比两次，
@@ -97,11 +139,11 @@ export class Interview {
 	get total() {
 		return this.asked + this.queue.length;
 	}
-	/** 选了偏离默认的那一种才算赢；选默认、看不出差别都不算。 */
-	answer(leaning: boolean) {
+	/** 选了偏离默认的那一种才算赢。undefined 表示排法没有差异，没向读者提问。 */
+	answer(leaning: boolean | undefined) {
 		const question = this.queue.shift();
 		if (!question) return;
-		this.asked++;
+		if (leaning !== undefined) this.asked++;
 		const { choices, round } = question;
 		if (round === 'whole') {
 			if (leaning) return;

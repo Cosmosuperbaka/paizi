@@ -40,7 +40,7 @@ body {
 }
 header {
 	display: grid;
-	grid-template-columns: auto minmax(0, 34em);
+	grid-template-columns: minmax(8rem, 0.52fr) minmax(0, 34em);
 	gap: 0.5rem clamp(1.5rem, 6vw, 5rem);
 	align-items: start;
 }
@@ -52,9 +52,10 @@ h1 {
 	letter-spacing: 0.08em;
 }
 #lead {
+	min-inline-size: 0;
 	margin: 0;
 	color: var(--soft);
-	text-align: justify;
+	text-wrap: balance;
 }
 
 form {
@@ -75,6 +76,7 @@ fieldset {
 	margin: 0;
 	padding: 0;
 	border: 0;
+	min-inline-size: 0;
 }
 legend {
 	position: absolute;
@@ -83,7 +85,7 @@ legend {
 label {
 	cursor: pointer;
 }
-fieldset label {
+#samples label {
 	padding-block: 0.25rem;
 	border-bottom: 1px solid transparent;
 	color: var(--soft);
@@ -91,14 +93,14 @@ fieldset label {
 		color 0.16s,
 		border-color 0.16s;
 }
-fieldset input {
+#samples input {
 	position: absolute;
 	opacity: 0;
 }
-fieldset label:hover {
+#samples label:hover {
 	color: var(--ink);
 }
-fieldset label:has(:checked) {
+#samples label:has(:checked) {
 	border-color: var(--red);
 	color: var(--ink);
 }
@@ -110,6 +112,8 @@ label:has(:focus-visible) {
 	display: flex;
 	gap: 0.75rem;
 	align-items: center;
+	max-inline-size: 100%;
+	white-space: nowrap;
 }
 output {
 	min-width: 4em;
@@ -120,6 +124,7 @@ input {
 }
 input[type="range"] {
 	inline-size: 11rem;
+	min-inline-size: 0;
 	block-size: 1rem;
 	margin: 0;
 	appearance: none;
@@ -147,12 +152,48 @@ input[type="range"]::-moz-range-thumb {
 .toggle input {
 	margin: 0;
 }
+.terms {
+	display: flex;
+	align-items: baseline;
+	gap: 0.65rem;
+	white-space: nowrap;
+	max-inline-size: 100%;
+}
+#terms {
+	width: 11.5em;
+	min-width: 0;
+	padding: 0.1rem 0;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 0;
+	border-block-end: 1px solid var(--line);
+}
+#terms::placeholder {
+	color: var(--soft);
+	font-size: 0.91em;
+}
+#channels {
+	flex-basis: 100%;
+	align-items: center;
+	gap: 0.65rem 2.25rem;
+}
+#rivers {
+	font-size: 0.8rem;
+	color: var(--soft);
+}
+.river {
+	position: absolute;
+	pointer-events: none;
+	background: light-dark(#00756846, #91e9dd61);
+	border-block: 1px solid light-dark(#00685c, #91e9dd);
+}
 
 #compare,
 .pair {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 3rem clamp(2rem, 6vw, 5rem);
+	gap: 3rem clamp(2rem, 3.5vw, 3rem);
 }
 section {
 	max-width: 100%;
@@ -174,18 +215,30 @@ h2 {
 	line-height: 1.5rem;
 }
 .sheet {
+	--gutter: 4.5rem;
 	position: relative;
-	padding-inline-end: 4.5rem;
+	padding-inline-end: var(--gutter);
 }
 .text {
 	display: flow-root;
 	inline-size: var(--measure);
 	max-inline-size: 100%;
-	/* 可编辑区域默认保留空白，和右边的条件就不一样了。 */
+	/* 超长的代码或网址在浏览器接手时也要能折行。 */
+	overflow-wrap: anywhere;
 	white-space: normal;
-	outline: 0;
+	text-align: justify;
+	text-indent: 2em;
 }
-.text p {
+#native .text {
+	/* 有的编辑器用换行符表示回车，另一些插入 br 或另起一段。 */
+	white-space: pre-line;
+}
+.text:focus-visible {
+	outline: 1px solid var(--line);
+	outline-offset: 0.4rem;
+}
+.text p,
+.text > div {
 	margin: 0;
 	text-align: justify;
 	text-indent: 2em;
@@ -204,7 +257,8 @@ figure {
 }
 .mark {
 	position: absolute;
-	left: calc(min(var(--measure), 100% - 4.5rem) + 0.75rem);
+	left: calc(min(var(--measure), 100% - var(--gutter)) + 0.65rem);
+	max-inline-size: calc(var(--gutter) - 0.65rem);
 	block-size: 3px;
 	translate: 0 -50%;
 	background: var(--red);
@@ -219,7 +273,91 @@ figure {
 	color: var(--soft);
 	font-size: 0.8rem;
 }
+#breaks,
+#install {
+	max-inline-size: 48rem;
+	margin-top: 0.9rem;
+	font-size: 0.88rem;
+}
+#breaks summary,
+#install summary {
+	width: fit-content;
+	cursor: pointer;
+	color: var(--red);
+}
+#breaks p,
+#install p {
+	max-inline-size: 39em;
+	color: var(--soft);
+	margin: 0.5em 0 1.4em;
+}
+.decisions h3 {
+	margin-top: 1.3rem;
+}
+.decisions ol {
+	padding: 0;
+	margin: 0;
+	list-style: none;
+}
+.decisions li {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 0 1em;
+	padding-block: 0.35em;
+	border-block-end: 1px solid var(--line);
+	overflow-wrap: anywhere;
+}
+.decisions b {
+	color: var(--red);
+}
+.decisions li span:last-child {
+	color: var(--soft);
+	font-size: 0.8rem;
+	font-variant-numeric: tabular-nums;
+}
 
+#install .settings,
+#install .actions,
+#install label {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5em 1.4em;
+}
+#install label {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	gap: 0.5em;
+}
+#install input[type="text"],
+#install select,
+#install textarea {
+	box-sizing: border-box;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	background: var(--paper);
+	color: var(--ink);
+	font: inherit;
+	border: 1px solid var(--line);
+	padding: 0.2em 0.55em;
+}
+#install textarea {
+	display: block;
+	margin-block: 1em;
+	inline-size: 100%;
+	font:
+		0.88rem / 1.6 Mono,
+		monospace;
+	padding: 0.75em;
+	overflow-wrap: anywhere;
+	resize: vertical;
+}
+#install a {
+	color: var(--red);
+	text-underline-offset: 0.2em;
+}
 #choose {
 	position: relative;
 	margin-top: 4.5rem;
@@ -365,8 +503,24 @@ code {
 }
 
 @media (max-width: 640px) {
+	#install textarea {
+		min-block-size: 11.5em;
+	}
+	#install .settings > label:first-child,
+	#install input[type="text"] {
+		inline-size: 100%;
+	}
+	#install-status {
+		overflow-wrap: anywhere;
+	}
+	.sheet {
+		--gutter: 3rem;
+	}
+	#rivers {
+		text-wrap: balance;
+	}
 	header {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 	}
 	:root {
 		font-size: 17px;

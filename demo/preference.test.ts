@@ -1,15 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { defaults } from '../src/index.ts';
+import { text } from '../fixtures/paragraph.ts';
+import { defaults, typeset } from '../src/index.ts';
 import {
 	type Choice,
 	Interview,
 	overrides,
 	type Question,
 	type Side,
+	SpacingTrial,
 	snippet,
+	spacingOnly,
 	type Trait,
 	traits,
 } from './preference.ts';
+
+describe('英文词距盲选', () => {
+	it('一直选甲不产生偏好，差不多单列，结束后不再接收答案', () => {
+		const left = new SpacingTrial(),
+			tie = new SpacingTrial(),
+			even = new SpacingTrial();
+		for (let i = 0; i < 10; i++) {
+			left.answer(0);
+			tie.answer(undefined);
+			even.answer(even.order[i] ? 0 : 1);
+		}
+		expect([left.even, left.shifted, left.same]).toEqual([4, 4, 0]);
+		expect([tie.even, tie.shifted, tie.same]).toEqual([0, 0, 8]);
+		expect([even.even, even.shifted, even.same]).toEqual([8, 0, 0]);
+	});
+	it('只接受同一行宽、同一断点、同一字距且词距确有区别的排法', () => {
+		const input = [text('red sky red sky '.repeat(6))];
+		const a = typeset(input, { widths: 70 }),
+			b = typeset(input, { widths: 70, parameters: { latin: { riverShift: 0 } } });
+		expect(spacingOnly(a, b)).toBe(true);
+		expect(spacingOnly(a, undefined)).toBe(false);
+		expect(spacingOnly(a, a)).toBe(false);
+		expect(spacingOnly(a, typeset(input, { widths: 69 }))).toBe(false);
+		expect(spacingOnly(a, typeset(input, { widths: 100 }))).toBe(false);
+		const last = b.lines.at(-1);
+		if (!last) throw new Error('没有末行');
+		last.tracking += 0.01;
+		expect(spacingOnly(a, b)).toBe(false);
+	});
+});
 
 /** 答完一轮，返回问过的问题与得出的偏好。 */
 function sit(answer: (question: Question) => boolean, random?: () => number) {
@@ -25,6 +58,15 @@ function sit(answer: (question: Question) => boolean, random?: () => number) {
 }
 const words = traits[0] as Trait,
 	points = traits[1] as Trait;
+it('跳过没有差别的排法不占题号', () => {
+	const session = new Interview();
+	const total = session.total;
+	session.answer(undefined);
+	expect(session.asked).toBe(0);
+	expect(session.total).toBe(total - 1);
+	session.answer(false);
+	expect(session.asked).toBe(1);
+});
 /** 这一问里有没有偏向这一边的。 */
 const leans = ({ choices }: Question, trait: Trait, side?: Side) =>
 	choices.some((choice) => choice[0] === trait && (!side || choice[1] === side));

@@ -73,22 +73,30 @@ export async function perform(
 	const address = server.address();
 	const origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
 	try {
-		for (const spec of names) {
-			const [name = '', scale = '1'] = spec.split('@');
-			const launch = launchers[name];
-			if (!launch) throw new Error(`不认识的浏览器：${name}`);
-			const browser = await launch(Number(scale));
-			try {
-				const tab = await browser.newPage({
-					viewport: scale === '1' ? { width: 1000, height: 1200 } : null,
-				});
-				tab.on('pageerror', (error) => console.error(`${spec} 页面报错：`, error.message));
-				await visit(tab, spec, origin);
-			} finally {
-				await browser.close();
-			}
-		}
+		await inBrowsers(names, (tab, spec) => visit(tab, spec, origin));
 	} finally {
 		server.close();
+	}
+}
+
+/** 离线成品也走同一组浏览器，但不启动服务器。 */
+export async function inBrowsers(
+	names: readonly string[],
+	visit: (tab: Page, name: string) => Promise<void>,
+) {
+	for (const spec of names) {
+		const [name = '', scale = '1'] = spec.split('@');
+		const launch = launchers[name];
+		if (!launch) throw new Error(`不认识的浏览器：${name}`);
+		const browser = await launch(Number(scale));
+		try {
+			const tab = await browser.newPage({
+				viewport: scale === '1' ? { width: 1000, height: 1200 } : null,
+			});
+			tab.on('pageerror', (error) => console.error(`${spec} 页面报错：`, error.message));
+			await visit(tab, spec);
+		} finally {
+			await browser.close();
+		}
 	}
 }

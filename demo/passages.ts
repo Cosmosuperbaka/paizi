@@ -1,5 +1,21 @@
 import type { Trait } from './preference.ts';
 
+/** 英文盲选另取短文，与上方带标记的对照不重复。 */
+export const english = [
+	'After the last train pulled away, a porter crossed the tracks with a small blue watering can. The roses on the far platform were his.',
+	'We had all afternoon to find the path to the sea. By the time we saw the first strip of blue between the trees, the tide was coming in.',
+	'The light above the kitchen table swung a little whenever a bus went by. For years I thought every lamp in the city did the same.',
+	'A book came back to the library with a folded map inside. In one corner a child had drawn a red line from the station to our door.',
+	'At the end of the lane a boy was teaching his little sister to ride. Each time she looked back he was a few steps farther away.',
+	'You could tell when the baker had opened his door by the way the pigeons left the roof of the post office and crossed the square.',
+	'On the way home we stopped to listen to a piano on the second floor. The same four bars came down to us again and again, a little faster each time.',
+	'All winter the old boat lay upside down in the grass. One bright morning in April we found a pair of muddy boots and two new oars beside it.',
+	'Every Sunday my father took his chair out into the yard. He liked to read the paper in a spot where the sun would reach him by nine.',
+	'Before the rain began I could see the far side of the lake. Then the houses faded one by one until only the light at the end of the pier was left.',
+	'At noon the shadow of the clock tower fell across the steps of the museum. A row of school bags stood in the shade, each with a name in white ink.',
+	'For a while the snow was too fine to see against the sky. It showed up first as a thin white line along the top of the garden gate.',
+];
+
 /** 盲选用的短文：四五行，一眼看得完，长短差不多。 */
 export const passages: Readonly<Record<Trait['sample'], readonly string[]>> = {
 	prose: [

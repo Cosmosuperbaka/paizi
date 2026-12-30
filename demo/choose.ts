@@ -1,8 +1,17 @@
 import { createTypesetter, type Typesetter } from '../src/dom/index.ts';
 import type { ParameterOverrides, Plan } from '../src/index.ts';
 import { find } from './find.ts';
-import { passages } from './passages.ts';
-import { Interview, overrides, type Question, shuffle, snippet, traits } from './preference.ts';
+import { english, passages } from './passages.ts';
+import {
+	Interview,
+	overrides,
+	type Question,
+	SpacingTrial,
+	shuffle,
+	snippet,
+	spacingOnly,
+	traits,
+} from './preference.ts';
 
 /** 一个问题：同一段话、同一个宽度，默认和偏法各排一遍。 */
 interface Round {
@@ -44,8 +53,11 @@ export function mountChoose(
 		count = find('.count', root),
 		progress = find<HTMLProgressElement>('progress', root);
 	const make = (parameters: ParameterOverrides = {}) => createTypesetter({ hyphenate, parameters });
-	const standard = make();
+	const standard = make(),
+		uniform = make({ latin: { riverShift: 0 } });
 	let interview = new Interview(),
+		trial: SpacingTrial | undefined,
+		remaining: string[] = [],
 		used = new Set<string>(),
 		answers: [HTMLElement, boolean][] = [],
 		stop = () => {},
@@ -53,25 +65,27 @@ export function mountChoose(
 
 	const paragraph = (text: string) => {
 		const p = document.createElement('p');
+		if (trial) p.lang = 'en';
 		p.textContent = text;
 		return p;
 	};
+	const maxWidth = () =>
+		Math.min(WIDEST, root.clientWidth / Number.parseFloat(getComputedStyle(pair).fontSize));
+	function lay(typesetter: Typesetter, text: string, measure: number) {
+		const p = paragraph(text);
+		rehearsal.style.inlineSize = `${measure}em`;
+		rehearsal.replaceChildren(p);
+		typesetter.typeset([p]);
+		const plan = typesetter.inspect(p)?.plan;
+		typesetter.reset([p]);
+		return plan;
+	}
 	/** 先在看不见的地方试排，找出差别最大的一段。没用过的先试，差别都太小再回头用用过的。 */
 	function rehearse({ choices }: Question): Round | undefined {
 		const leaning = make(overrides(choices)),
 			sample = choices[0]?.[0].sample ?? 'prose',
-			size = Number.parseFloat(getComputedStyle(pair).fontSize),
-			widest = Math.min(WIDEST, root.getBoundingClientRect().width / size),
+			widest = maxWidth(),
 			all = shuffle(passages[sample]);
-		const lay = (typesetter: Typesetter, text: string, measure: number) => {
-			const p = paragraph(text);
-			rehearsal.style.inlineSize = `${measure}em`;
-			rehearsal.replaceChildren(p);
-			typesetter.typeset([p]);
-			const plan = typesetter.inspect(p)?.plan;
-			typesetter.reset([p]);
-			return plan;
-		};
 		let best: Round | undefined,
 			most = 0;
 		for (const [i, text] of [
@@ -93,8 +107,26 @@ export function mountChoose(
 		if (best) used.add(best.text);
 		return best;
 	}
+	/** 按随机顺序拿第一组有差别的排法，不按消掉多少白缝来选样本。 */
+	function compareSpacing() {
+		const widest = maxWidth();
+		while (remaining.length) {
+			const text = remaining.pop();
+			if (!text) break;
+			for (const delta of shuffle(NARROWER)) {
+				const measure = widest - delta;
+				if (measure <= 0) continue;
+				if (spacingOnly(lay(standard, text, measure), lay(uniform, text, measure))) {
+					rehearsal.replaceChildren();
+					return { text, measure, leaning: uniform };
+				}
+			}
+		}
+		rehearsal.replaceChildren();
+		return undefined;
+	}
 	function ask({ text, measure, leaning }: Round) {
-		const flip = Math.random() < 0.5;
+		const flip = trial?.order[trial.asked] ?? Math.random() < 0.5;
 		answers = ['甲', '乙'].map((name, i) => {
 			const option = document.createElement('div'),
 				title = document.createElement('h3');
@@ -112,23 +144,37 @@ export function mountChoose(
 			for (const one of stops) one();
 			stop = () => {};
 		};
-		count.textContent = `第 ${interview.asked + 1} 次`;
-		progress.max = interview.total;
-		progress.value = interview.asked;
+		const index = trial?.asked ?? interview.asked;
+		count.textContent = trial
+			? `英文词距　${index + 1} / ${trial.order.length}`
+			: `第 ${index + 1} 次`;
+		progress.max = trial?.order.length ?? interview.total;
+		progress.value = index;
 	}
 	function next() {
 		stop();
+		if (trial) {
+			const sample = trial.asked < trial.order.length && compareSpacing();
+			if (sample) return ask(sample);
+			return finish();
+		}
 		while (interview.current) {
 			const next = rehearse(interview.current);
 			if (next) return ask(next);
 			// 在这个宽度上怎么都排得一样，不必拿去问。
-			interview.answer(false);
+			interview.answer(undefined);
 		}
 		finish();
 	}
 	function answer(which: 0 | 1 | undefined) {
 		if (round.hidden) return;
-		interview.answer(which !== undefined && (answers[which]?.[1] ?? false));
+		if (trial) {
+			// 缩放或窄屏重排可能使这两份变得相同。如果没法验证，保留甲乙次序，换一段。
+			const [a, b] = answers.map(
+				([option, even]) => (even ? uniform : standard).inspect(find('p', option))?.plan,
+			);
+			if (spacingOnly(a, b)) trial.answer(which);
+		} else interview.answer(which !== undefined && (answers[which]?.[1] ?? false));
 		next();
 	}
 	function show(part: HTMLElement) {
@@ -139,9 +185,13 @@ export function mountChoose(
 		show(result);
 		const { preference } = interview;
 		chosen = overrides(preference);
-		find('.verdict', root).textContent = preference.size
-			? '有几处你的眼光和默认不一样：'
-			: '你的眼光和默认一致，参数不用改。';
+		find('.verdict', root).textContent = trial
+			? trial.asked
+				? `共 ${trial.asked} 次有效对照。你选了 ${trial.shifted} 次错开白缝、${trial.even} 次行内均分，另有 ${trial.same} 次差不多。这轮只记录偏好，不改参数。`
+				: '当前宽度下没有可比较的两份排法，试试换个宽度。'
+			: preference.size
+				? '这些设置更合你的眼光。'
+				: '这轮没有看出稳定的偏好，可以沿用默认值。';
 		find('.leanings', root).replaceChildren(
 			...traits.flatMap((trait) => {
 				const side = preference.get(trait);
@@ -159,8 +209,10 @@ export function mountChoose(
 			if (one) one.hidden = !preference.size;
 		find('.verdict', root).focus();
 	}
-	function start() {
+	function start(spacing: boolean) {
 		interview = new Interview();
+		trial = spacing ? new SpacingTrial() : undefined;
+		remaining = spacing ? shuffle(english) : [];
 		used = new Set();
 		show(round);
 		next();
@@ -168,7 +220,8 @@ export function mountChoose(
 		root.scrollIntoView();
 	}
 
-	for (const button of root.querySelectorAll('.start')) button.addEventListener('click', start);
+	for (const button of root.querySelectorAll('.start, .spacing'))
+		button.addEventListener('click', () => start(button.classList.contains('spacing')));
 	for (const [i, name] of ['.first', '.second'].entries())
 		find(name, root).addEventListener('click', () => answer(i as 0 | 1));
 	find('.neither', root).addEventListener('click', () => answer(undefined));

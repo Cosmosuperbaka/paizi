@@ -12,21 +12,32 @@
 	<body>
 		<header>
 			<h1>排字</h1>
-			<p id="lead">浏览器一行一行地折：放不下就换行，剩下的空余摊进这一行。排字把整段放在一起比较，挑出每行都不太松、也不太紧的断法；标点该收的收，中西之间留一道窄缝，写进页面以后再量一遍，对不齐就校正。</p>
+			<p id="lead" data-typeset="balance">同一段话，换个地方断，下一行也会变。排字把整段的断法放在一起比较，尽量保住完整的词，照顾句读和行间的松紧。写进页面以后再量一遍，对不齐就校正。</p>
 		</header>
 		<form id="controls">
 			<fieldset id="samples">
 				<legend>样文</legend>
 			</fieldset>
 			<label class="measure">版心<input type="range" id="measure" min="12" max="36" step="0.5" value="22" /><output for="measure"></output></label>
-			<label class="toggle"><input type="checkbox" id="marks" checked />标出每行摊掉的空余</label>
+			<label class="toggle"><input type="checkbox" id="marks" checked />标出松紧</label>
+			<label class="toggle"><input type="checkbox" id="phrasing" checked />照顾短语</label>
+			<label class="terms">尽量连排<input id="terms" type="text" autocomplete="off" placeholder="术语之间用顿号分隔" /></label>
+			<fieldset id="channels" hidden>
+				<legend>英文词间空白</legend>
+				<label class="toggle"><input type="checkbox" id="avoid" checked />错开白缝</label>
+				<label class="toggle"><input type="checkbox" id="trace" checked />标出白缝</label>
+				<span id="rivers" role="status"></span>
+			</fieldset>
 		</form>
 		<main>
 			<div id="compare">
 				<section id="native">
 					<h2>浏览器</h2>
 					<p class="summary"></p>
-					<div class="sheet"><div class="text" contenteditable="plaintext-only" spellcheck="false"></div></div>
+					<div class="sheet">
+						<!-- biome-ignore lint/a11y/useSemanticElements: 可编辑的正文需要展示行内代码、缩进与浮动，文本框无法排出这些格式。 -->
+						<div class="text" contenteditable="plaintext-only" role="textbox" tabindex="0" aria-label="编辑对照文字" aria-multiline="true" spellcheck="false"></div>
+					</div>
 				</section>
 				<section id="set">
 					<h2>排字</h2>
@@ -34,12 +45,46 @@
 					<div class="sheet"><div class="text"></div></div>
 				</section>
 			</div>
-			<p class="note">浏览器那一栏的字可以直接改。行尾的短线越长，这一行里每道缝摊到的就越多；空心的是收紧的行。</p>
+			<p class="note">浏览器那一栏可以直接改字。实线表示一行总共摊掉的空余，空心线表示收紧的宽度。</p>
+			<details id="breaks">
+				<summary>逐行看断点</summary>
+				<p>箭头两边是换行前后的原文。「照顾短语」会尽量避免在停顿旁留下孤字，或把英文短词、数值和单位拆开。「尽量连排」可以填入 River API 这样的专名。窄栏里放不下时，仍允许换行。</p>
+				<div class="decisions"></div>
+			</details>
+			<details id="install">
+				<summary>把排字用在你的网站</summary>
+				<p>把下面的脚本放进网页模板，只引入一次。留空时自动识别文章、博客和文档正文。代码沿用上方「尽量连排」里的词组，不包含盲选参数。</p>
+				<div class="settings">
+					<label>正文选择器<input id="scope" type="text" list="scopes" autocomplete="off" placeholder="留空自动识别" spellcheck="false" /></label>
+					<datalist id="scopes">
+						<option value="article p">文章</option>
+						<option value=".markdown-body p, .vp-doc p">Markdown 与文档</option>
+						<option value=".entry-content p, .wp-block-post-content p">WordPress</option>
+						<option value=".post-content p, .gh-content p">博客</option>
+					</datalist>
+					<label>脚本来源<select id="source">
+						<option value="jsdelivr">jsDelivr</option>
+						<option value="unpkg">UNPKG</option>
+						<option value="local">本站 /assets/</option>
+					</select></label>
+					<label class="toggle"><input id="english" type="checkbox" />美式英文断词</label>
+				</div>
+				<textarea id="embed" aria-label="网页引入代码" readonly rows="4" spellcheck="false"></textarea>
+				<div class="actions">
+					<button type="button" id="copy-script">复制代码</button>
+					<a id="download-script" href="https://github.com/Cosmosuperbaka/paizi/releases/latest">下载脚本</a>
+					<a id="download-plugin" href="https://github.com/Cosmosuperbaka/paizi/releases/latest">WordPress 插件</a>
+				</div>
+				<p id="install-status" role="status"></p>
+			</details>
 			<section id="choose" aria-labelledby="choose-title">
 				<h2 id="choose-title">盲选</h2>
 				<div class="intro">
-					<p>哪种排法顺眼，没有标准答案。每次给你同一段话的两种排法，不说各是怎么排的，挑看着舒服的那一种；十来次以后，得出一份更合你眼光的参数。</p>
-					<button type="button" class="start">开始</button>
+					<p>同一段话排成两份，挑读着顺眼的那份。中文与混排会试出一组适合你的参数。英文只改变词间空白，每种排法各有四次放在左边。选择只留在本页。</p>
+					<div class="picks">
+						<button type="button" class="start">中文与混排</button>
+						<button type="button" class="spacing">只比英文词距</button>
+					</div>
 				</div>
 				<div class="round" tabindex="-1" hidden>
 					<div class="where"><span class="count" role="status"></span><progress aria-label="进度"></progress></div>
@@ -57,7 +102,8 @@
 					<div class="picks">
 						<button type="button" class="copy">复制</button>
 						<button type="button" class="apply">用到上面的对照</button>
-						<button type="button" class="start">再来一遍</button>
+						<button type="button" class="start">重试中文与混排</button>
+						<button type="button" class="spacing">再比英文词距</button>
 					</div>
 				</div>
 				<div class="rehearsal" aria-hidden="true"></div>
