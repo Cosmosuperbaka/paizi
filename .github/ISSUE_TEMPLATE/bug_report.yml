@@ -29,7 +29,7 @@ body:
     id: environment
     attributes:
       label: 浏览器、排字版本和接入方式
-      placeholder: 例如 Safari 18（iPhone），paizi 0.2.0，外链脚本、npm 或 WordPress 插件
+      placeholder: 例如 Safari 18（iPhone），paizi 0.2.1，外链脚本、npm 或 WordPress 插件
   - type: textarea
     id: inspect
     attributes:

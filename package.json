@@ -1,6 +1,6 @@
 {
 	"name": "paizi",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"description": "网页中西文排版，整段断行、术语连排、标点挤压、英文断词和白缝优化。支持浏览器单文件、npm 模块和 WordPress 插件。",
 	"keywords": [
 		"typesetting",

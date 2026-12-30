@@ -25,18 +25,18 @@
 把这一行放进网站模板的 `<head>`，就能给文章、博客和文档的正文排版。脚本自带样式，沿用网站的字体，正文更新或屏幕转向后会自动重排。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.1/paizi.min.js"></script>
 ```
 
 英文较多，希望长单词能按美式英语规则断开，改用下面这行。两版选一个。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.en-us.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.1/paizi.en-us.min.js"></script>
 ```
 
 - **自定义范围**。脚本默认找 `article`、`main` 和常见正文容器里的段落。给脚本加 `data-paizi=".story p"` 就只排指定区域。要跳过某一块，给它加 `data-paizi-ignore`。
-- **想先试一试**。下载[离线演示](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi.html)，打开后可以改文字、拖栏宽、盲选排法。展开「把排字用在你的网站」，就能生成自己的接入代码。
-- **使用 WordPress**。下载[插件 ZIP](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.zip)，在后台上传并启用。插件自带脚本，免改主题。
+- **想先试一试**。下载[离线演示](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi.html)，打开后可以改文字、拖栏宽、盲选排法。展开「把排字用在你的网站」，就能生成自己的接入代码。
+- **使用 WordPress**。下载[插件 ZIP](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi-0.2.1.zip)，在后台上传并启用。插件自带脚本，免改主题。
 - **其他接法**。见[自托管、UNPKG、静态博客、文档站和单页应用](https://github.com/Cosmosuperbaka/paizi/blob/main/docs/web.md)，或直接用 [npm 模块](#npm-与组件项目)。
 
 ## 同一段文字，两种排法
@@ -101,7 +101,7 @@
 npm install paizi
 ```
 
-需要离线安装时，下载 [paizi-0.2.0.tgz](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz)，放到项目目录，改用 `npm install ./paizi-0.2.0.tgz`。两种安装方式选一个。
+需要离线安装时，下载 [paizi-0.2.1.tgz](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi-0.2.1.tgz)，放到项目目录，改用 `npm install ./paizi-0.2.1.tgz`。两种安装方式选一个。
 
 ```js
 import 'paizi/style.css';

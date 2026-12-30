@@ -12,7 +12,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>河岸</title>
-<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.1/paizi.min.js"></script>
 <article style="max-width: 26em; margin: 3em auto; font: 18px/1.8 serif">
   <p>傍晚的风从江面吹来，带着一点凉意。我们沿着河堤慢慢走回去，桥上已经亮起了第一盏灯。</p>
   <p data-paizi-ignore>摄影、题注和其他想保持原样的文字可以跳过。</p>
@@ -24,16 +24,16 @@
 
 | 选择                          | 适合的正文                             | 下载后自托管                                                                                              |
 | ----------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 常规版，约 37 KiB（gzip）     | 中文和中西混排。识别原文已有的软连字符 | [paizi.min.js](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi.min.js)             |
-| 英文断词版，约 55 KiB（gzip） | 同样支持中文，另带美式英语断词表       | [paizi.en-us.min.js](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi.en-us.min.js) |
+| 常规版，约 37 KiB（gzip）     | 中文和中西混排。识别原文已有的软连字符 | [paizi.min.js](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi.min.js)             |
+| 英文断词版，约 55 KiB（gzip） | 同样支持中文，另带美式英语断词表       | [paizi.en-us.min.js](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi.en-us.min.js) |
 
 两版选一个。需要自动断开英文长词时，用这一行替换常规版。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.en-us.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.1/paizi.en-us.min.js"></script>
 ```
 
-也可以下载[单文件演示](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi.html)，在本地打开，展开「把排字用在你的网站」。选好脚本来源、正文范围和是否需要英文断词，就能复制接入代码。离线演示本身无需联网。
+也可以下载[单文件演示](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi.html)，在本地打开，展开「把排字用在你的网站」。选好脚本来源、正文范围和是否需要英文断词，就能复制接入代码。离线演示本身无需联网。
 
 ## 只排正文
 
@@ -50,7 +50,7 @@
 
 ```html
 <script defer
-  src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/paizi.min.js"
+  src="https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.1/paizi.min.js"
   data-paizi=".story p, .notes p"
   data-paizi-terms="离线地图、River API、SQLite"></script>
 ```
@@ -74,19 +74,19 @@
 <script defer src="/assets/paizi.min.js"></script>
 ```
 
-上面的链接由 jsDelivr 读取仓库的 `cdn` 分支，每个版本有独立目录。脚本和样式按版本保存，不依赖 npm。还可以直接引用同目录的 [style.css](https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.0/style.css)。
+上面的链接由 jsDelivr 读取仓库的 `cdn` 分支，每个版本有独立目录。脚本和样式按版本保存，不依赖 npm。还可以直接引用同目录的 [style.css](https://cdn.jsdelivr.net/gh/Cosmosuperbaka/paizi@cdn/0.2.1/style.css)。
 
 如果在 [npm 的版本列表](https://www.npmjs.com/package/paizi?activeTab=versions)中已能看到对应版本，也可改用 npm 分发的 jsDelivr 或 UNPKG 地址。只选一个来源，避免引入两次。升级时先在自己的版心和字体下核对效果，再一起更新脚本和外置样式的版本。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.0/dist/paizi.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/paizi@0.2.1/dist/paizi.min.js"></script>
 ```
 
 ```html
-<script defer src="https://unpkg.com/paizi@0.2.0/dist/paizi.min.js"></script>
+<script defer src="https://unpkg.com/paizi@0.2.1/dist/paizi.min.js"></script>
 ```
 
-站点有内容安全策略时，自动插入的样式会沿用脚本的 `nonce`。如果只能加载外部样式，就把[同版样式表](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/style.css)和脚本放在一起，并关闭自动插入。
+站点有内容安全策略时，自动插入的样式会沿用脚本的 `nonce`。如果只能加载外部样式，就把[同版样式表](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/style.css)和脚本放在一起，并关闭自动插入。
 
 ```html
 <link rel="stylesheet" href="/assets/style.css">
@@ -101,7 +101,7 @@
 npm install paizi
 ```
 
-也可以先下载[当前版本的模块包](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.tgz)，放在项目目录里，运行 `npm install ./paizi-0.2.0.tgz`。遇到 `EALLOWREMOTE` 时也可使用这种方法，无需修改 npm 的安全设置。
+也可以先下载[当前版本的模块包](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi-0.2.1.tgz)，放在项目目录里，运行 `npm install ./paizi-0.2.1.tgz`。遇到 `EALLOWREMOTE` 时也可使用这种方法，无需修改 npm 的安全设置。
 
 普通的动态文章和无限滚动可以直接用默认设置。脚本跟踪新增、移除和修改的段落，移到跟踪范围外的正文会还原。框架要水合或反复重建同一棵 DOM 时，先用手动模式。
 
@@ -121,7 +121,7 @@ window.Paizi.start('#reader p', { terms: ['River API'], atoms: '.katex' });
 
 ## WordPress 插件
 
-1. 站点需支持安装插件，使用 WordPress 6.3 或更高版本、PHP 7.4 或更高版本。下载[排字 0.2.0 插件 ZIP](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.0/paizi-0.2.0.zip)，保留压缩包。
+1. 站点需支持安装插件，使用 WordPress 6.3 或更高版本、PHP 7.4 或更高版本。下载[排字 0.2.1 插件 ZIP](https://github.com/Cosmosuperbaka/paizi/releases/download/v0.2.1/paizi-0.2.1.zip)，保留压缩包。
 2. 在后台「插件 → 安装插件 → 上传插件」选择 ZIP，安装并启用。若已在主题里加过排字脚本，保留一种接法即可。
 3. 打开一篇文章，清除站点的整页缓存后检查正文。插件在单篇文章、独立页面等单篇视图加载本站的英文断词版，使用上面的默认范围。文章列表、订阅源和后台编辑器不加载插件脚本。
 
